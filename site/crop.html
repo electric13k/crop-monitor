@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crop setup · Crop Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Crop setup</h1>
+    <nav><a href="/">Dashboard</a> · <a href="/crop.html">Crop setup</a></nav>
+  </header>
+  <main>
+    <form id="cropForm">
+      <label>Crop
+        <select id="crop" required></select>
+      </label>
+      <label>Admin token
+        <input id="token" type="password" autocomplete="off" required>
+      </label>
+      <p class="muted">The token is a shared secret kept in this browser only. It is not a login.</p>
+      <button type="submit">Save crop</button>
+      <button type="button" id="refill">Tank refilled</button>
+    </form>
+    <div id="thresholds"></div>
+    <p id="status" class="muted"></p>
+  </main>
+  <script src="/crop.js"></script>
+</body>
+</html>

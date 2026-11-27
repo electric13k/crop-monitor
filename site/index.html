@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Crop Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <h1>Crop Monitor</h1>
+    <nav><a href="/">Dashboard</a> · <a href="/crop.html">Crop setup</a></nav>
+  </header>
+  <main>
+    <section class="cards">
+      <div class="card"><span>Temperature</span><strong id="temp">–</strong></div>
+      <div class="card"><span>Humidity</span><strong id="hum">–</strong></div>
+      <div class="card"><span>Soil 1 / 2</span><strong id="soil">–</strong></div>
+      <div class="card"><span>Air (MQ-135 raw)</span><strong id="air">–</strong></div>
+      <div class="card"><span>Plant height</span><strong id="height">–</strong></div>
+      <div class="card"><span>Tank</span><strong id="tank">–</strong></div>
+      <div class="card"><span>Motion events</span><strong id="motion">–</strong></div>
+      <div class="card"><span>Crop</span><strong id="crop">–</strong></div>
+    </section>
+    <section>
+      <h2>Soil moisture</h2>
+      <canvas id="chart" height="180"></canvas>
+    </section>
+    <section>
+      <h2>Alerts</h2>
+      <ul id="events"><li>Loading…</li></ul>
+    </section>
+    <p id="status" class="muted"></p>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>
