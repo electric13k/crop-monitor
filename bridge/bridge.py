@@ -1,14 +1,16 @@
-"""PC bridge: Arduino Uno (USB serial) <-> Cloudflare Pages site.
+"""PC bridge: Arduino Uno (USB serial) <-> Floot app.
 
 The Uno has no Wi-Fi, so this script runs on a PC or Raspberry Pi that is
 plugged into the Uno by USB. It:
-  * forwards each JSON report and alert line to /api/ingest
-  * polls /api/config and pushes thresholds (CFG line) and tank refills (REFILL)
+  * forwards each JSON report to POST /_api/ingest as a reading
+  * forwards alert lines to POST /_api/ingest as events
+  * polls POST /_api/config (action "get") and pushes thresholds (CFG line)
+    and tank refills (REFILL line) to the Uno
 
 Setup:
   pip install pyserial
-  set CROP_SITE=https://<your-project>.pages.dev
-  set INGEST_TOKEN=<same value as the INGEST_TOKEN Pages secret>
+  set CROP_SITE=https://<your-floot-app>
+  set INGEST_TOKEN=<same value as the INGEST_TOKEN secret in Floot>
   python bridge.py --port COM3
 """
 
@@ -24,31 +26,7 @@ import serial
 
 POLL_CONFIG_S = 60
 CONFIG_KEYS = ["soilMin", "tMin", "tMax", "hMin", "hMax", "airMax", "scanMin"]
-
-
-def post_ingest(site: str, token: str, payload: dict[str, object]) -> bool:
-    req = urllib.request.Request(
-        f"{site}/api/ingest",
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "X-Ingest-Token": token},
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            return resp.status == 200
-    except (urllib.error.URLError, TimeoutError) as exc:
-        print(f"ingest failed: {exc}", file=sys.stderr)
-        return False
-
-
-def fetch_config(site: str) -> dict[str, object] | None:
-    try:
-        with urllib.request.urlopen(f"{site}/api/config", timeout=15) as resp:
-            return json.loads(resp.read().decode())
-    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-        print(f"config fetch failed: {exc}", file=sys.stderr)
-        return None
-
+READING_KEYS = ["t", "h", "s1", "s2", "air", "height", "motion", "tank", "alerts"]
 
 LIMITS: dict[str, tuple[float, float]] = {
     "soilMin": (0, 100),
@@ -59,6 +37,51 @@ LIMITS: dict[str, tuple[float, float]] = {
     "airMax": (0, 1023),
     "scanMin": (1, 120),
 }
+
+
+def post_json(site: str, path: str, payload: dict[str, object], headers: dict[str, str] | None = None) -> dict[str, object] | None:
+    """POST a JSON body to a Floot endpoint. Returns the parsed response or None on failure."""
+    all_headers = {"Content-Type": "application/json"}
+    if headers:
+        all_headers.update(headers)
+    req = urllib.request.Request(
+        f"{site}{path}",
+        data=json.dumps(payload).encode(),
+        headers=all_headers,
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            return json.loads(resp.read().decode())
+    except urllib.error.HTTPError as exc:
+        print(f"{path} rejected: HTTP {exc.code}", file=sys.stderr)
+    except (urllib.error.URLError, TimeoutError, ValueError) as exc:
+        print(f"{path} failed: {exc}", file=sys.stderr)
+    return None
+
+
+def reading_from(msg: dict[str, object]) -> dict[str, object]:
+    """Map the Uno report to the ingest reading shape. Negative height means no reading."""
+    reading = {key: msg.get(key) for key in READING_KEYS}
+    height = reading.get("height")
+    if isinstance(height, (int, float)) and height < 0:
+        reading["height"] = None
+    return reading
+
+
+def handle_line(line: str, site: str, token: str) -> None:
+    line = line.strip()
+    if not line.startswith("{"):
+        return
+    try:
+        msg = json.loads(line)
+    except json.JSONDecodeError:
+        return
+    headers = {"X-Ingest-Token": token}
+    if "t" in msg:
+        post_json(site, "/_api/ingest", {"type": "reading", "reading": reading_from(msg)}, headers)
+    elif msg.get("evt") == "alert" and isinstance(msg.get("msg"), str):
+        post_json(site, "/_api/ingest", {"type": "event", "event": {"msg": msg["msg"][:64]}}, headers)
 
 
 def config_line(thresholds: dict[str, object]) -> str | None:
@@ -80,20 +103,6 @@ def config_line(thresholds: dict[str, object]) -> str | None:
     return "CFG " + " ".join(parts)
 
 
-def handle_line(line: str, site: str, token: str) -> None:
-    line = line.strip()
-    if not line.startswith("{"):
-        return
-    try:
-        msg = json.loads(line)
-    except json.JSONDecodeError:
-        return
-    if "t" in msg:
-        post_ingest(site, token, {"type": "reading", "data": msg, "ts": int(time.time())})
-    elif msg.get("evt") == "alert":
-        post_ingest(site, token, {"type": "event", "data": msg, "ts": int(time.time())})
-
-
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--port", required=True, help="Serial port, e.g. COM3 or /dev/ttyACM0")
@@ -108,8 +117,8 @@ def main() -> None:
     ser = serial.Serial(args.port, args.baud, timeout=2)
     time.sleep(2)  # Uno resets when the port opens
 
-    last_thresholds = None
-    last_refill_seq = None
+    last_thresholds: dict[str, object] | None = None
+    last_refill_seq: int | None = None
     next_poll = 0.0
 
     while True:
@@ -119,11 +128,11 @@ def main() -> None:
 
         if time.time() >= next_poll:
             next_poll = time.time() + POLL_CONFIG_S
-            cfg = fetch_config(site)
+            cfg = post_json(site, "/_api/config", {"action": "get"})
             if cfg is None:
                 continue
-            thresholds = cfg.get("thresholds", {})
-            if thresholds and thresholds != last_thresholds:
+            thresholds = cfg.get("thresholds")
+            if isinstance(thresholds, dict) and thresholds != last_thresholds:
                 line = config_line(thresholds)
                 if line is None:
                     print("rejected invalid thresholds from site", file=sys.stderr)
@@ -131,7 +140,7 @@ def main() -> None:
                     ser.write((line + "\n").encode())
                     last_thresholds = thresholds
             seq = cfg.get("refillSeq")
-            if seq is not None:
+            if isinstance(seq, int):
                 if last_refill_seq is not None and seq > last_refill_seq:
                     ser.write(b"REFILL\n")
                 last_refill_seq = seq

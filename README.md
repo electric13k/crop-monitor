@@ -77,3 +77,13 @@ The admin token is a shared secret kept in the browser. It is not a login.
 - The plant-height sweep returns the nearest echo within `SCAN_MAX_CM`. Walls or the chassis inside that range will be read as the plant. Tune `SCAN_MAX_CM` and the mount height on the real build.
 - The motion sensor (PIR) is in the feature list but not in the parts list. The sketch assumes a standard HC-SR501-style OUT pin.
 - Not yet compiled with `arduino-cli`. Compile in the Arduino IDE before flashing.
+
+## Update: site moved to Floot
+
+The dashboard, crop setup, ultrasound receiver and device endpoints now run on Floot (`/_api/ingest`, `/_api/dashboard`, `/_api/config`). `bridge.py` posts to Floot, not to Cloudflare Pages. The `site/` and `functions/` folders are the earlier Cloudflare version and are kept for reference only.
+
+Firmware additions:
+- Red LED (D11) and green LED (D12): green = water OK and no alerts, red blinking = tank below 300 mL, red solid = tank below one shot or another alert.
+- Short buzzer beep every 10 minutes while the tank is below 300 mL.
+- EEPROM log: one record every 10 minutes, about 72 records kept. Serial command `LOG` dumps them and `CLEARLOG` erases them. Tank volume survives power loss.
+- Ultrasound FSK transmitter (`TX` command, plus automatic every 15 minutes). Needs a passive piezo on D10. The receiver page in Floot decodes it. Experimental.
