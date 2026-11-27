@@ -2,8 +2,7 @@
 
 The Uno has no Wi-Fi, so this script runs on a PC or Raspberry Pi that is
 plugged into the Uno by USB. It:
-  * forwards each JSON report to POST /_api/ingest as a reading
-  * forwards alert lines to POST /_api/ingest as events
+  * validates each JSON report and alert line, then queues them for POST /_api/ingest
   * polls POST /_api/config (action "get") and pushes thresholds (CFG line)
     and tank refills (REFILL line) to the Uno
 
@@ -16,7 +15,9 @@ Setup:
 
 import argparse
 import json
+import math
 import os
+import re
 import sys
 import time
 from collections import deque
@@ -26,16 +27,20 @@ import urllib.request
 import serial
 
 POLL_CONFIG_S = 60
-FAILURE_ALARM_EVERY = 10   # repeat the loud error every N consecutive failures on one endpoint
-OUTBOX_MAX = 2000          # undelivered readings and events kept in memory during an outage
-MAX_BACKOFF_S = 300.0      # cap for exponential backoff per endpoint
+REQUEST_TIMEOUT_S = 8
+FLUSH_MAX_ITEMS = 5          # items sent per loop iteration, so serial reads are never starved
+FLUSH_BUDGET_S = 2.0         # wall-clock budget per loop iteration for sending
+FAILURE_ALARM_EVERY = 10     # repeat the loud error every N consecutive failures on one endpoint
+OUTBOX_MAX_ITEMS = 2000      # undelivered items kept in memory during an outage
+OUTBOX_MAX_BYTES = 2_000_000 # total serialized size cap for the outbox
+MAX_BACKOFF_S = 300.0        # cap for exponential backoff per endpoint
 # Streaks and retry times are tracked per endpoint path, so ingest and config never share state.
 FAILURES: dict[str, int] = {}
 NEXT_TRY: dict[str, float] = {}
-OUTBOX: deque[dict[str, object]] = deque()
+OUTBOX: deque[tuple[dict[str, object], int]] = deque()   # (payload, serialized size)
+OUTBOX_BYTES: dict[str, int] = {"total": 0}
 OUTBOX_DROPS: dict[str, int] = {"count": 0}
 CONFIG_KEYS = ["soilMin", "tMin", "tMax", "hMin", "hMax", "airMax", "scanMin"]
-READING_KEYS = ["t", "h", "s1", "s2", "air", "height", "motion", "tank", "alerts"]
 
 LIMITS: dict[str, tuple[float, float]] = {
     "soilMin": (0, 100),
@@ -47,9 +52,24 @@ LIMITS: dict[str, tuple[float, float]] = {
     "scanMin": (1, 120),
 }
 
+# Reading fields: (min, max, is_integer, nullable). Matches the Floot ingest schema.
+READING_FIELDS: dict[str, tuple[float, float, bool, bool]] = {
+    "t": (-40, 85, False, True),
+    "h": (0, 100, False, True),
+    "s1": (0, 100, True, False),
+    "s2": (0, 100, True, False),
+    "air": (0, 1023, True, False),
+    "height": (0, 300, False, True),
+    "motion": (0, 1_000_000, True, False),
+    "tank": (0, 1000, True, False),
+    "alerts": (0, 63, True, False),
+}
+
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
 
 def record_failure(path: str) -> None:
-    """Count a failure on this endpoint, back off exponentially (capped), alarm loudly on streaks."""
+    """Count a failure on this endpoint, back off exponentially (capped), alarm on the first and every Nth."""
     streak = FAILURES.get(path, 0) + 1
     FAILURES[path] = streak
     NEXT_TRY[path] = time.time() + min(MAX_BACKOFF_S, 2.0 ** min(streak, 9))
@@ -66,10 +86,17 @@ def record_success(path: str) -> None:
     NEXT_TRY[path] = 0.0
 
 
-def post_json(site: str, path: str, payload: dict[str, object], headers: dict[str, str] | None = None) -> dict[str, object] | None:
-    """POST a JSON body to a Floot endpoint. Returns the parsed response or None on failure or backoff."""
+def post_json(site: str, path: str, payload: dict[str, object], headers: dict[str, str] | None = None) -> tuple[str, dict[str, object] | None]:
+    """POST a JSON body to a Floot endpoint.
+
+    Returns (status, body):
+      "ok"        body parsed, expected shape
+      "rejected"  the server refused this payload itself (HTTP 400); retrying will not help
+      "transient" network, auth, server or rate-limit problem; keep the payload and retry later
+      "deferred"  still in backoff on this endpoint; nothing was sent
+    """
     if NEXT_TRY.get(path, 0.0) > time.time():
-        return None  # still backing off on this endpoint
+        return "deferred", None
     all_headers = {"Content-Type": "application/json"}
     if headers:
         all_headers.update(headers)
@@ -81,35 +108,55 @@ def post_json(site: str, path: str, payload: dict[str, object], headers: dict[st
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:
             wrapped = json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         print(f"{path} rejected: HTTP {exc.code}", file=sys.stderr)
+        if exc.code == 400:
+            return "rejected", None
         record_failure(path)
-        return None
+        return "transient", None
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         print(f"{path} failed: {exc}", file=sys.stderr)
         record_failure(path)
-        return None
+        return "transient", None
     body = wrapped.get("json") if isinstance(wrapped, dict) else None
     if not isinstance(body, dict) or "error" in body:
         print(f"{path} returned an unexpected response", file=sys.stderr)
         record_failure(path)
-        return None
+        return "transient", None
     record_success(path)
-    return body
+    return "ok", body
 
 
-def reading_from(msg: dict[str, object]) -> dict[str, object]:
-    """Map the Uno report to the ingest reading shape. Negative height means no reading."""
-    reading = {key: msg.get(key) for key in READING_KEYS}
-    height = reading.get("height")
-    if isinstance(height, (int, float)) and height < 0:
-        reading["height"] = None
+def clean_number(value: object, low: float, high: float, is_int: bool) -> float | int | None:
+    """Return a finite number inside [low, high], or None if the value is not usable."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    if not math.isfinite(number) or number < low or number > high:
+        return None
+    return int(number) if is_int else round(number, 2)
+
+
+def reading_from(msg: dict[str, object]) -> dict[str, object] | None:
+    """Validate and map a device report to the ingest reading shape. Returns None if any field is invalid."""
+    reading: dict[str, object] = {}
+    for key, (low, high, is_int, nullable) in READING_FIELDS.items():
+        raw = msg.get(key)
+        if key == "height" and isinstance(raw, (int, float)) and raw < 0:
+            raw = None  # firmware sends -1 when there is no valid echo
+        if raw is None and nullable:
+            reading[key] = None
+            continue
+        value = clean_number(raw, low, high, is_int)
+        if value is None:
+            return None
+        reading[key] = value
     return reading
 
 
-def handle_line(line: str, site: str, token: str) -> None:
+def handle_line(line: str) -> None:
     line = line.strip()
     if not line.startswith("{"):
         return
@@ -117,29 +164,47 @@ def handle_line(line: str, site: str, token: str) -> None:
         msg = json.loads(line)
     except json.JSONDecodeError:
         return
+    if not isinstance(msg, dict):
+        return
     if "t" in msg:
-        enqueue_ingest({"type": "reading", "reading": reading_from(msg)})
+        reading = reading_from(msg)
+        if reading is None:
+            print("dropped invalid reading from device", file=sys.stderr)
+            return
+        enqueue_ingest({"type": "reading", "reading": reading})
     elif msg.get("evt") == "alert" and isinstance(msg.get("msg"), str):
-        enqueue_ingest({"type": "event", "event": {"msg": msg["msg"][:64]}})
+        text = CONTROL_CHARS.sub("", msg["msg"])[:64]
+        if text:
+            enqueue_ingest({"type": "event", "event": {"msg": text}})
 
 
 def enqueue_ingest(payload: dict[str, object]) -> None:
-    """Queue a reading or event. Oldest item is dropped only when the outbox is full, and that is reported."""
-    if len(OUTBOX) >= OUTBOX_MAX:
-        OUTBOX.popleft()
+    """Queue a validated item. Oldest items are dropped only when a cap is hit, and that is reported."""
+    size = len(json.dumps(payload))
+    while OUTBOX and (len(OUTBOX) >= OUTBOX_MAX_ITEMS or OUTBOX_BYTES["total"] + size > OUTBOX_MAX_BYTES):
+        _, old_size = OUTBOX.popleft()
+        OUTBOX_BYTES["total"] -= old_size
         OUTBOX_DROPS["count"] += 1
         if OUTBOX_DROPS["count"] % FAILURE_ALARM_EVERY == 1:
-            print(f"ERROR: outbox full, dropped {OUTBOX_DROPS['count']} oldest items so far.", file=sys.stderr)
-    OUTBOX.append(payload)
+            print(f"ERROR: outbox cap reached, dropped {OUTBOX_DROPS['count']} oldest items so far.", file=sys.stderr)
+    OUTBOX.append((payload, size))
+    OUTBOX_BYTES["total"] += size
 
 
 def flush_outbox(site: str, token: str) -> None:
-    """Send queued items oldest first. Stops at the first failure and keeps the rest for the next attempt."""
-    while OUTBOX:
-        result = post_json(site, "/_api/ingest", OUTBOX[0], {"X-Ingest-Token": token})
-        if result is None:
-            return
+    """Send queued items oldest first, within an item and time budget. Stops at the first transient failure."""
+    started = time.time()
+    sent = 0
+    while OUTBOX and sent < FLUSH_MAX_ITEMS and time.time() - started < FLUSH_BUDGET_S:
+        payload, size = OUTBOX[0]
+        status, _ = post_json(site, "/_api/ingest", payload, {"X-Ingest-Token": token})
+        if status in ("transient", "deferred"):
+            return  # keep this item and everything after it for the next attempt
         OUTBOX.popleft()
+        OUTBOX_BYTES["total"] -= size
+        sent += 1
+        if status == "rejected":
+            print("dropped one item the server rejected as malformed", file=sys.stderr)
 
 
 def config_line(thresholds: dict[str, object]) -> str | None:
@@ -151,6 +216,8 @@ def config_line(thresholds: dict[str, object]) -> str | None:
         try:
             value = float(thresholds[key])  # type: ignore[arg-type]
         except (TypeError, ValueError):
+            return None
+        if not math.isfinite(value):
             return None
         low, high = LIMITS[key]
         if not (low <= value <= high):
@@ -182,13 +249,13 @@ def main() -> None:
     while True:
         raw = ser.readline().decode(errors="ignore")
         if raw:
-            handle_line(raw, site, token)
+            handle_line(raw)
         flush_outbox(site, token)
 
         if time.time() >= next_poll:
             next_poll = time.time() + POLL_CONFIG_S
-            cfg = post_json(site, "/_api/config", {"action": "get"})
-            if cfg is None:
+            status, cfg = post_json(site, "/_api/config", {"action": "get"})
+            if status != "ok" or cfg is None:
                 continue
             thresholds = cfg.get("thresholds")
             if isinstance(thresholds, dict) and thresholds != last_thresholds:
