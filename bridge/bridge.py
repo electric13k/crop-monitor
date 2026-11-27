@@ -28,6 +28,7 @@ import serial
 
 POLL_CONFIG_S = 60
 REQUEST_TIMEOUT_S = 8
+MIN_REQUEST_TIMEOUT_S = 0.5  # below this, a flush stops rather than start a request it cannot finish
 FLUSH_MAX_ITEMS = 5          # items sent per loop iteration, so serial reads are never starved
 FLUSH_BUDGET_S = 2.0         # wall-clock budget per loop iteration for sending
 FAILURE_ALARM_EVERY = 10     # repeat the loud error every N consecutive failures on one endpoint
@@ -40,6 +41,7 @@ NEXT_TRY: dict[str, float] = {}
 OUTBOX: deque[tuple[dict[str, object], int]] = deque()   # (payload, serialized size)
 OUTBOX_BYTES: dict[str, int] = {"total": 0}
 OUTBOX_DROPS: dict[str, int] = {"count": 0}
+REJECTIONS: dict[str, int] = {"count": 0}
 CONFIG_KEYS = ["soilMin", "tMin", "tMax", "hMin", "hMax", "airMax", "scanMin"]
 
 LIMITS: dict[str, tuple[float, float]] = {
@@ -81,12 +83,30 @@ def record_failure(path: str) -> None:
         )
 
 
+def record_rejection(path: str, payload: dict[str, object]) -> None:
+    """Count and alarm on every server-side rejection. The item is dropped, so the alarm must be visible."""
+    REJECTIONS["count"] += 1
+    kind = payload.get("type", "unknown")
+    if REJECTIONS["count"] == 1 or REJECTIONS["count"] % FAILURE_ALARM_EVERY == 0:
+        print(
+            f"ERROR: {REJECTIONS['count']} {kind} item(s) rejected by {path} as malformed and dropped. "
+            "Check the device output format and the Floot ingest schema.",
+            file=sys.stderr,
+        )
+
+
 def record_success(path: str) -> None:
     FAILURES[path] = 0
     NEXT_TRY[path] = 0.0
 
 
-def post_json(site: str, path: str, payload: dict[str, object], headers: dict[str, str] | None = None) -> tuple[str, dict[str, object] | None]:
+def post_json(
+    site: str,
+    path: str,
+    payload: dict[str, object],
+    headers: dict[str, str] | None = None,
+    timeout: float = REQUEST_TIMEOUT_S,
+) -> tuple[str, dict[str, object] | None]:
     """POST a JSON body to a Floot endpoint.
 
     Returns (status, body):
@@ -108,11 +128,12 @@ def post_json(site: str, path: str, payload: dict[str, object], headers: dict[st
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_S) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             wrapped = json.loads(resp.read().decode())
     except urllib.error.HTTPError as exc:
         print(f"{path} rejected: HTTP {exc.code}", file=sys.stderr)
         if exc.code == 400:
+            record_rejection(path, payload)
             return "rejected", None
         record_failure(path)
         return "transient", None
@@ -195,16 +216,18 @@ def flush_outbox(site: str, token: str) -> None:
     """Send queued items oldest first, within an item and time budget. Stops at the first transient failure."""
     started = time.time()
     sent = 0
-    while OUTBOX and sent < FLUSH_MAX_ITEMS and time.time() - started < FLUSH_BUDGET_S:
+    while OUTBOX and sent < FLUSH_MAX_ITEMS:
+        remaining = FLUSH_BUDGET_S - (time.time() - started)
+        if remaining < MIN_REQUEST_TIMEOUT_S:
+            return  # budget spent; the rest waits for the next loop
         payload, size = OUTBOX[0]
-        status, _ = post_json(site, "/_api/ingest", payload, {"X-Ingest-Token": token})
+        timeout = min(REQUEST_TIMEOUT_S, remaining)
+        status, _ = post_json(site, "/_api/ingest", payload, {"X-Ingest-Token": token}, timeout=timeout)
         if status in ("transient", "deferred"):
             return  # keep this item and everything after it for the next attempt
         OUTBOX.popleft()
         OUTBOX_BYTES["total"] -= size
         sent += 1
-        if status == "rejected":
-            print("dropped one item the server rejected as malformed", file=sys.stderr)
 
 
 def config_line(thresholds: dict[str, object]) -> str | None:
