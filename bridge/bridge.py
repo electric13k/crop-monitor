@@ -19,17 +19,21 @@ import json
 import os
 import sys
 import time
+from collections import deque
 import urllib.error
 import urllib.request
 
 import serial
 
 POLL_CONFIG_S = 60
-FAILURE_ALARM_EVERY = 10   # print a loud error every N consecutive failures on one endpoint
+FAILURE_ALARM_EVERY = 10   # repeat the loud error every N consecutive failures on one endpoint
+OUTBOX_MAX = 2000          # undelivered readings and events kept in memory during an outage
 MAX_BACKOFF_S = 300.0      # cap for exponential backoff per endpoint
 # Streaks and retry times are tracked per endpoint path, so ingest and config never share state.
 FAILURES: dict[str, int] = {}
 NEXT_TRY: dict[str, float] = {}
+OUTBOX: deque[dict[str, object]] = deque()
+OUTBOX_DROPS: dict[str, int] = {"count": 0}
 CONFIG_KEYS = ["soilMin", "tMin", "tMax", "hMin", "hMax", "airMax", "scanMin"]
 READING_KEYS = ["t", "h", "s1", "s2", "air", "height", "motion", "tank", "alerts"]
 
@@ -49,7 +53,7 @@ def record_failure(path: str) -> None:
     streak = FAILURES.get(path, 0) + 1
     FAILURES[path] = streak
     NEXT_TRY[path] = time.time() + min(MAX_BACKOFF_S, 2.0 ** min(streak, 9))
-    if streak % FAILURE_ALARM_EVERY == 0:
+    if streak == 1 or streak % FAILURE_ALARM_EVERY == 0:
         print(
             f"ERROR: {streak} consecutive failures on {path}. Data is NOT reaching the site. "
             "Check CROP_SITE, INGEST_TOKEN and the network. Bridge keeps retrying.",
@@ -113,11 +117,29 @@ def handle_line(line: str, site: str, token: str) -> None:
         msg = json.loads(line)
     except json.JSONDecodeError:
         return
-    headers = {"X-Ingest-Token": token}
     if "t" in msg:
-        post_json(site, "/_api/ingest", {"type": "reading", "reading": reading_from(msg)}, headers)
+        enqueue_ingest({"type": "reading", "reading": reading_from(msg)})
     elif msg.get("evt") == "alert" and isinstance(msg.get("msg"), str):
-        post_json(site, "/_api/ingest", {"type": "event", "event": {"msg": msg["msg"][:64]}}, headers)
+        enqueue_ingest({"type": "event", "event": {"msg": msg["msg"][:64]}})
+
+
+def enqueue_ingest(payload: dict[str, object]) -> None:
+    """Queue a reading or event. Oldest item is dropped only when the outbox is full, and that is reported."""
+    if len(OUTBOX) >= OUTBOX_MAX:
+        OUTBOX.popleft()
+        OUTBOX_DROPS["count"] += 1
+        if OUTBOX_DROPS["count"] % FAILURE_ALARM_EVERY == 1:
+            print(f"ERROR: outbox full, dropped {OUTBOX_DROPS['count']} oldest items so far.", file=sys.stderr)
+    OUTBOX.append(payload)
+
+
+def flush_outbox(site: str, token: str) -> None:
+    """Send queued items oldest first. Stops at the first failure and keeps the rest for the next attempt."""
+    while OUTBOX:
+        result = post_json(site, "/_api/ingest", OUTBOX[0], {"X-Ingest-Token": token})
+        if result is None:
+            return
+        OUTBOX.popleft()
 
 
 def config_line(thresholds: dict[str, object]) -> str | None:
@@ -161,6 +183,7 @@ def main() -> None:
         raw = ser.readline().decode(errors="ignore")
         if raw:
             handle_line(raw, site, token)
+        flush_outbox(site, token)
 
         if time.time() >= next_poll:
             next_poll = time.time() + POLL_CONFIG_S
