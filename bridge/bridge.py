@@ -44,15 +44,18 @@ def post_json(site: str, path: str, payload: dict[str, object], headers: dict[st
     all_headers = {"Content-Type": "application/json"}
     if headers:
         all_headers.update(headers)
+    # Floot endpoints speak superjson: bodies and responses are wrapped in {"json": ...}.
     req = urllib.request.Request(
         f"{site}{path}",
-        data=json.dumps(payload).encode(),
+        data=json.dumps({"json": payload}).encode(),
         headers=all_headers,
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
-            return json.loads(resp.read().decode())
+            wrapped = json.loads(resp.read().decode())
+            body = wrapped.get("json") if isinstance(wrapped, dict) else None
+            return body if isinstance(body, dict) else None
     except urllib.error.HTTPError as exc:
         print(f"{path} rejected: HTTP {exc.code}", file=sys.stderr)
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
