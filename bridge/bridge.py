@@ -25,8 +25,11 @@ import urllib.request
 import serial
 
 POLL_CONFIG_S = 60
-MAX_CONSECUTIVE_FAILURES = 10
-FAILURES: dict[str, int] = {"consecutive": 0}
+FAILURE_ALARM_EVERY = 10   # print a loud error every N consecutive failures on one endpoint
+MAX_BACKOFF_S = 300.0      # cap for exponential backoff per endpoint
+# Streaks and retry times are tracked per endpoint path, so ingest and config never share state.
+FAILURES: dict[str, int] = {}
+NEXT_TRY: dict[str, float] = {}
 CONFIG_KEYS = ["soilMin", "tMin", "tMax", "hMin", "hMax", "airMax", "scanMin"]
 READING_KEYS = ["t", "h", "s1", "s2", "air", "height", "motion", "tank", "alerts"]
 
@@ -41,8 +44,28 @@ LIMITS: dict[str, tuple[float, float]] = {
 }
 
 
+def record_failure(path: str) -> None:
+    """Count a failure on this endpoint, back off exponentially (capped), alarm loudly on streaks."""
+    streak = FAILURES.get(path, 0) + 1
+    FAILURES[path] = streak
+    NEXT_TRY[path] = time.time() + min(MAX_BACKOFF_S, 2.0 ** min(streak, 9))
+    if streak % FAILURE_ALARM_EVERY == 0:
+        print(
+            f"ERROR: {streak} consecutive failures on {path}. Data is NOT reaching the site. "
+            "Check CROP_SITE, INGEST_TOKEN and the network. Bridge keeps retrying.",
+            file=sys.stderr,
+        )
+
+
+def record_success(path: str) -> None:
+    FAILURES[path] = 0
+    NEXT_TRY[path] = 0.0
+
+
 def post_json(site: str, path: str, payload: dict[str, object], headers: dict[str, str] | None = None) -> dict[str, object] | None:
-    """POST a JSON body to a Floot endpoint. Returns the parsed response or None on failure."""
+    """POST a JSON body to a Floot endpoint. Returns the parsed response or None on failure or backoff."""
+    if NEXT_TRY.get(path, 0.0) > time.time():
+        return None  # still backing off on this endpoint
     all_headers = {"Content-Type": "application/json"}
     if headers:
         all_headers.update(headers)
@@ -56,20 +79,21 @@ def post_json(site: str, path: str, payload: dict[str, object], headers: dict[st
     try:
         with urllib.request.urlopen(req, timeout=15) as resp:
             wrapped = json.loads(resp.read().decode())
-            body = wrapped.get("json") if isinstance(wrapped, dict) else None
-            FAILURES["consecutive"] = 0
-            return body if isinstance(body, dict) else None
     except urllib.error.HTTPError as exc:
         print(f"{path} rejected: HTTP {exc.code}", file=sys.stderr)
+        record_failure(path)
+        return None
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         print(f"{path} failed: {exc}", file=sys.stderr)
-    FAILURES["consecutive"] += 1
-    if FAILURES["consecutive"] >= MAX_CONSECUTIVE_FAILURES:
-        sys.exit(
-            f"ERROR: {FAILURES['consecutive']} requests in a row failed. "
-            "Check CROP_SITE, INGEST_TOKEN and network. Readings are NOT reaching the site."
-        )
-    return None
+        record_failure(path)
+        return None
+    body = wrapped.get("json") if isinstance(wrapped, dict) else None
+    if not isinstance(body, dict) or "error" in body:
+        print(f"{path} returned an unexpected response", file=sys.stderr)
+        record_failure(path)
+        return None
+    record_success(path)
+    return body
 
 
 def reading_from(msg: dict[str, object]) -> dict[str, object]:
