@@ -25,6 +25,8 @@ import urllib.request
 import serial
 
 POLL_CONFIG_S = 60
+MAX_CONSECUTIVE_FAILURES = 10
+FAILURES: dict[str, int] = {"consecutive": 0}
 CONFIG_KEYS = ["soilMin", "tMin", "tMax", "hMin", "hMax", "airMax", "scanMin"]
 READING_KEYS = ["t", "h", "s1", "s2", "air", "height", "motion", "tank", "alerts"]
 
@@ -55,11 +57,18 @@ def post_json(site: str, path: str, payload: dict[str, object], headers: dict[st
         with urllib.request.urlopen(req, timeout=15) as resp:
             wrapped = json.loads(resp.read().decode())
             body = wrapped.get("json") if isinstance(wrapped, dict) else None
+            FAILURES["consecutive"] = 0
             return body if isinstance(body, dict) else None
     except urllib.error.HTTPError as exc:
         print(f"{path} rejected: HTTP {exc.code}", file=sys.stderr)
     except (urllib.error.URLError, TimeoutError, ValueError) as exc:
         print(f"{path} failed: {exc}", file=sys.stderr)
+    FAILURES["consecutive"] += 1
+    if FAILURES["consecutive"] >= MAX_CONSECUTIVE_FAILURES:
+        sys.exit(
+            f"ERROR: {FAILURES['consecutive']} requests in a row failed. "
+            "Check CROP_SITE, INGEST_TOKEN and network. Readings are NOT reaching the site."
+        )
     return None
 
 
