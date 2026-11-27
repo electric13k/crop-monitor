@@ -50,8 +50,33 @@ def fetch_config(site: str) -> dict[str, object] | None:
         return None
 
 
-def config_line(thresholds: dict[str, float]) -> str:
-    parts = [f"{k}={thresholds[k]}" for k in CONFIG_KEYS if k in thresholds]
+LIMITS: dict[str, tuple[float, float]] = {
+    "soilMin": (0, 100),
+    "tMin": (-20, 60),
+    "tMax": (-20, 60),
+    "hMin": (0, 100),
+    "hMax": (0, 100),
+    "airMax": (0, 1023),
+    "scanMin": (1, 120),
+}
+
+
+def config_line(thresholds: dict[str, object]) -> str | None:
+    """Build a CFG line from validated numbers only. Returns None if any value is bad."""
+    parts: list[str] = []
+    for key in CONFIG_KEYS:
+        if key not in thresholds:
+            continue
+        try:
+            value = float(thresholds[key])  # type: ignore[arg-type]
+        except (TypeError, ValueError):
+            return None
+        low, high = LIMITS[key]
+        if not (low <= value <= high):
+            return None
+        parts.append(f"{key}={value:.2f}")
+    if not parts:
+        return None
     return "CFG " + " ".join(parts)
 
 
@@ -77,8 +102,8 @@ def main() -> None:
 
     site = os.environ.get("CROP_SITE", "").rstrip("/")
     token = os.environ.get("INGEST_TOKEN", "")
-    if not site or not token:
-        sys.exit("Set CROP_SITE and INGEST_TOKEN environment variables first.")
+    if not site.startswith("https://") or not token:
+        sys.exit("Set CROP_SITE (https://...) and INGEST_TOKEN environment variables first.")
 
     ser = serial.Serial(args.port, args.baud, timeout=2)
     time.sleep(2)  # Uno resets when the port opens
@@ -99,8 +124,12 @@ def main() -> None:
                 continue
             thresholds = cfg.get("thresholds", {})
             if thresholds and thresholds != last_thresholds:
-                ser.write((config_line(thresholds) + "\n").encode())
-                last_thresholds = thresholds
+                line = config_line(thresholds)
+                if line is None:
+                    print("rejected invalid thresholds from site", file=sys.stderr)
+                else:
+                    ser.write((line + "\n").encode())
+                    last_thresholds = thresholds
             seq = cfg.get("refillSeq")
             if seq is not None:
                 if last_refill_seq is not None and seq > last_refill_seq:

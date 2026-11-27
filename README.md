@@ -15,7 +15,7 @@ The Uno has no Wi-Fi, so a PC or Raspberry Pi must stay plugged into it by USB.
 |------|---------|
 | `firmware/crop_monitor/crop_monitor.ino` | Uno sketch: sensors, watering, alerts, plant-height sweep |
 | `bridge/bridge.py` | Serial to website bridge |
-| `site/` | Static dashboard, crop setup page, `crops.json` crop table |
+| `site/` | Static dashboard and crop setup page |
 | `functions/api/` | Cloudflare Pages Functions: ingest, config, readings, refill |
 
 ## Wiring (Uno)
@@ -70,7 +70,7 @@ The admin token is a shared secret kept in the browser. It is not a login.
 
 ## Known limits
 
-- Crop thresholds in `site/crops.json` are starter values, not verified against a dataset. Check temperatures against FAO ECOCROP before relying on them.
+- Crop thresholds in `functions/lib/crops.js` are starter values, not verified against a dataset. Check temperatures against FAO ECOCROP before relying on them.
 - MQ-135 values are raw and uncalibrated. The air alert uses a raw threshold.
 - Soil "%" comes from the probe calibration constants, not from a measured water content.
 - Tank level is estimated from pump runs, since there is no level sensor. Press "Tank refilled" after each refill.

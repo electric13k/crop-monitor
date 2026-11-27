@@ -1,8 +1,0 @@
-{
-  "_note": "Starter thresholds, NOT verified against a published dataset. Soil % is the probe scale from the firmware (0 = dry in air, 100 = wet). Temperatures can be checked against FAO ECOCROP (https://ecocrop.apps.fao.org/ecocrop/srv/en/home). Edit to match your field before relying on alerts. airMax is in raw MQ-135 units and is uncalibrated.",
-  "crops": [
-    { "name": "tomato", "soilMin": 40, "tMin": 18, "tMax": 30, "hMin": 50, "hMax": 80, "airMax": 400, "scanMin": 5 },
-    { "name": "chilli", "soilMin": 35, "tMin": 20, "tMax": 32, "hMin": 50, "hMax": 75, "airMax": 400, "scanMin": 5 },
-    { "name": "lettuce", "soilMin": 45, "tMin": 10, "tMax": 24, "hMin": 50, "hMax": 85, "airMax": 400, "scanMin": 5 }
-  ]
-}

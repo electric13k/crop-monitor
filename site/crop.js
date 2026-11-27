@@ -21,7 +21,7 @@ function showStatus(msg) {
 }
 
 async function loadCrops() {
-  const res = await fetch("/crops.json");
+  const res = await fetch("/api/crops");
   const table = await res.json();
   const select = document.getElementById("crop");
   for (const c of table.crops) {
