@@ -1,0 +1,214 @@
+# Crop Monitor Wiring — detailed text reference
+
+This is the authoritative text wiring reference. The visual diagram is at [`wiring.html`](./wiring.html).
+
+## 1. Power system
+
+Use one four-AA holder made from two 2-cell holders wired in series.
+
+```text
+AA cell 1 + -> cell 2 −
+AA cell 2 + -> cell 3 −
+AA cell 3 + -> cell 4 −
+AA cell 1 − = battery-pack −
+AA cell 4 + = battery-pack +
+```
+
+Connect the pack to the LM2596 buck converter:
+
+```text
+battery-pack + -> LM2596 IN+
+battery-pack − -> LM2596 IN−
+LM2596 OUT+ -> shared regulated 5 V rail
+LM2596 OUT− -> shared common GND rail
+```
+
+Before connecting the Uno, ESP8266, relay, or sensors, power the LM2596 from the AA pack and adjust its potentiometer with a multimeter until the output is exactly 5.0 V. Do not use the 9 V rectangular battery in parallel with the AA pack. Four AA cells in series are approximately 6 V and retain approximately 700 mAh capacity; series wiring increases voltage, not capacity.
+
+The shared 5 V rail feeds the Uno 5V pin, ESP8266 VIN/VU, relay VCC, DHT11, PIR, HC-SR04 modules, soil module, MQ-135, and servo/pump supply as long as the converter can handle their current peaks. Use a converter rated for at least 3 A, preferably 5 A. Put a 470–1000 µF electrolytic capacitor across 5 V and GND near the pump/servo wiring if available.
+
+Every GND listed below must eventually connect to the same LM2596 OUT− rail.
+
+## 2. Arduino Uno complete pin map
+
+| Uno pin | Wire to | Purpose |
+|---|---|---|
+| D0 / TX | 1 kΩ resistor, then ESP8266 RX | Uno JSON telemetry to ESP |
+| D1 / RX | ESP8266 TX | ESP commands to Uno |
+| D2 | DHT11 DATA | Temperature/humidity |
+| D3 | PIR OUT | Motion detection |
+| D4 | Moving HC-SR04 TRIG | Plant-height scan trigger |
+| D5 | Moving HC-SR04 ECHO | Plant-height scan echo |
+| D6 | Lower fixed HC-SR04 TRIG | Plant/soil reference trigger |
+| D7 | Lower fixed HC-SR04 ECHO | Plant/soil reference echo |
+| D8 | Relay IN | Automatic pump control |
+| D9 | SG90 yellow/orange signal | Moves the plant-height HC-SR04 |
+| D10 | K1 button output | ON |
+| D11 | K3 button output | Crop/calibration |
+| D12 | K4 button output | OK |
+| D13 | K5 button output | CANCEL |
+| A0 | Soil module A0 | The one soil-moisture sensor |
+| A1 | Nothing | Unused; do not connect a second soil sensor |
+| A2 | MQ-135 A0 | The one air-quality sensor |
+| A3 | Potentiometer wiper | Crop selection and target-height setting |
+| A4 | Finder LED through suitable resistor | Periodic finder flashes |
+| A5 | K2 button output | OFF |
+
+The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K6, K7, and K8 remain unused. There is no manual watering input.
+
+## 3. DHT11
+
+For the four-pin DHT11 module/board:
+
+```text
+DHT11 VCC  -> Uno 5 V
+DHT11 DATA -> Uno D2
+DHT11 GND  -> common GND
+DHT11 A0/D0 -> not used; use the DATA pin labelled DATA/S/D0 according to the module
+```
+
+DHT11 is a temperature/humidity sensor, not an air-quality sensor.
+
+## 4. Soil sensor — one only
+
+```text
+soil VCC -> Uno 5 V
+soil GND -> common GND
+soil A0  -> Uno A0
+soil D0  -> not used
+```
+
+The firmware reads the analog output. Do not connect a second soil probe to A1.
+
+## 5. MQ-135 air-quality sensor — one only
+
+```text
+MQ-135 VCC -> Uno 5 V
+MQ-135 GND -> common GND
+MQ-135 A0  -> Uno A2
+MQ-135 D0  -> not used
+```
+
+The project reports this as an air-quality raw value/alert. It does not pretend that the MQ-135 is a calibrated ppm instrument.
+
+## 6. Ultrasonic sensors and servo
+
+Moving sensor for plant height:
+
+```text
+moving HC-SR04 VCC  -> 5 V
+moving HC-SR04 GND  -> common GND
+moving HC-SR04 TRIG -> Uno D4
+moving HC-SR04 ECHO -> Uno D5
+moving HC-SR04 mounted on SG90 horn
+SG90 brown/black -> common GND
+SG90 red -> 5 V motor rail
+SG90 yellow/orange -> Uno D9
+```
+
+Lower fixed sensor for plant/soil reference distance:
+
+```text
+lower HC-SR04 VCC  -> 5 V
+lower HC-SR04 GND  -> common GND
+lower HC-SR04 TRIG -> Uno D6
+lower HC-SR04 ECHO -> Uno D7
+```
+
+There is no ultrasonic sensor on top. The moving sensor scans the plant top; the lower fixed sensor supplies the reference distance used for height calibration.
+
+## 7. Potentiometer and button board
+
+Potentiometer:
+
+```text
+outer pin 1 -> 5 V
+outer pin 2 -> common GND
+middle/wiper -> Uno A3
+```
+
+Button board:
+
+```text
+button-board VCC -> 5 V
+button-board GND -> common GND
+K1 -> Uno D10  (ON)
+K2 -> Uno A5   (OFF)
+K3 -> Uno D11  (crop selection + calibration)
+K4 -> Uno D12  (OK)
+K5 -> Uno D13  (CANCEL)
+K6, K7, K8 -> leave disconnected
+```
+
+K3 is multipurpose. In run mode, press K3 to select a crop with the potentiometer, press K3 again to set target plant height with the same potentiometer, then press K4 to save and calibrate the ultrasonic sensors.
+
+## 8. Relay and pump
+
+Relay control side:
+
+```text
+relay VCC -> shared regulated 5 V
+relay GND -> common GND
+relay IN  -> Uno D8
+```
+
+Relay contact/load side:
+
+```text
+shared 5 V rail -> relay COM
+relay NO         -> pump positive
+pump negative    -> common GND
+relay NC         -> leave unused
+```
+
+The relay is the pump switch. The pump must never connect directly to Uno D8 or another GPIO. The pump runs automatically only when soil moisture is below the active threshold, the Uno is ON, the cooldown has elapsed, and the tank estimate is sufficient. The phone refill button only resets the tank estimate after a physical refill; it does not start the pump.
+
+## 9. Uno-to-ESP8266 serial and level shifting
+
+The Uno transmits 5 V logic, but the ESP8266 RX pin is 3.3 V logic. Use this divider:
+
+```text
+Uno D0/TX ---- 1 kΩ ----+---- ESP8266 RX
+                         |
+                         2 kΩ
+                         |
+                        GND
+```
+
+The reverse direction is safe:
+
+```text
+ESP8266 TX (3.3 V) -> Uno D1/RX
+Uno GND             -> ESP8266 GND
+```
+
+Do not connect Uno D0/TX directly to ESP8266 RX. Disconnect D0/D1 during Uno upload if the serial connection interferes with the bootloader, then reconnect it afterward.
+
+## 10. ESP8266 and HW-069/TM1637
+
+Power the NodeMCU from the regulated 5 V rail through VIN/VU, not the 3V3 pin:
+
+```text
+regulated 5 V -> NodeMCU VIN/VU
+common GND    -> NodeMCU GND
+```
+
+The display is safest at ESP8266 logic voltage:
+
+```text
+HW-069 CLK -> ESP8266 D1 / GPIO5
+HW-069 DIO -> ESP8266 D2 / GPIO4
+HW-069 VCC -> ESP8266 3V3
+HW-069 GND -> ESP8266 GND
+```
+
+The ESP8266 stores Uno readings in LittleFS, uploads batches to Cloudflare when Wi-Fi is available, polls crop configuration, and drives the rotating/flashing display pages.
+
+## 11. Final data path
+
+```text
+Sensors/buttons -> Arduino Uno
+Arduino Uno -> JSON at 9600 baud -> voltage divider -> ESP8266
+ESP8266 -> LittleFS queue -> HTTPS /api/ingest -> Cloudflare KV
+Phone -> Cloudflare Pages dashboard -> /api/stream SSE + /api/readings fallback
+```

@@ -1,0 +1,449 @@
+// Offline crop monitor for Arduino Uno - no extra ICs required.
+//
+// The 8-key board is used as five direct buttons. K6, K7, and K8 remain unused.
+// K3 combines crop selection and calibration:
+//   press K3 -> choose crop with the potentiometer -> press K3 again
+//   -> choose plant height with the same potentiometer -> press K4 to save.
+//
+// K1 ON, K2 OFF, K3 CROP/CALIBRATE, K4 OK, K5 CANCEL.
+// The buzzer and the six status LEDs are omitted to fit the Uno without extra
+// hardware. One finder LED remains and flashes three times every 30 seconds.
+// Without an RTC or light sensor, the Uno cannot know actual night; the finder
+// pattern therefore runs continuously. It is easy to disable with the constant
+// FINDER_ENABLED below.
+//
+// Libraries: Adafruit DHT sensor library, Adafruit Unified Sensor.
+// Built-in: Servo and EEPROM.
+
+#include <Servo.h>
+#include <DHT.h>
+#include <EEPROM.h>
+#include <math.h>
+#include <string.h>
+
+// ---------- Direct Uno pins ----------
+const uint8_t PIN_DHT        = 2;   // DHT11 DATA
+const uint8_t PIN_PIR        = 3;   // PIR OUT
+const uint8_t PIN_SCAN_TRIG  = 4;   // moving HC-SR04: plant height
+const uint8_t PIN_SCAN_ECHO  = 5;
+const uint8_t PIN_FRONT_TRIG = 6;   // fixed lower HC-SR04: plant/soil distance
+const uint8_t PIN_FRONT_ECHO = 7;
+const uint8_t PIN_PUMP       = 8;   // pump MOSFET/relay, HIGH = on
+const uint8_t PIN_SERVO      = 9;   // SG90 yellow signal
+const uint8_t PIN_UNUSED     = 10;  // spare; no manual watering
+const uint8_t PIN_FINDER     = A4;  // single finder LED output
+const uint8_t PIN_K3         = 11;  // K3 crop/calibration
+const uint8_t PIN_K4         = 12;  // K4 OK
+const uint8_t PIN_K5         = 13;  // K5 CANCEL
+const uint8_t PIN_SOIL1      = A0;
+const uint8_t PIN_SOIL2      = A1;  // unused spare; kept for pin-map compatibility
+const uint8_t PIN_AIR        = A2;
+const uint8_t PIN_POT        = A3;  // 10 kOhm potentiometer wiper
+const uint8_t PIN_ON         = 10;  // K1; moved off D0 for ESP8266 serial
+const uint8_t PIN_OFF        = A5;  // K2; moved off D1 for ESP8266 serial
+
+const bool FINDER_ENABLED = true;
+
+// ---------- Build calibration ----------
+const int SOIL_RAW_DRY = 800;
+const int SOIL_RAW_WET = 350;
+const float PUMP_ML_PER_SEC = 25.0;
+const float TANK_CAPACITY_ML = 650.0;
+const float SHOT_ML = 150.0;
+const float SCAN_MAX_CM = 150.0;
+const unsigned long WATER_COOLDOWN_MS = 20UL * 60UL * 1000UL;
+const unsigned long SENSOR_INTERVAL_MS = 2000UL;
+const unsigned long REPORT_INTERVAL_MS = 10000UL;
+const unsigned long BUTTON_INTERVAL_MS = 30UL;
+const unsigned long FINDER_PERIOD_MS = 30000UL;
+
+// ---------- Crop presets; one potentiometer sector is one crop ----------
+struct CropPreset {
+  const char *name;
+  uint8_t soilMin;
+  int8_t tempMin;
+  int8_t tempMax;
+  uint8_t humMin;
+  uint8_t humMax;
+};
+
+const CropPreset CROPS[12] = {
+  {"CUSTOM", 35, 15, 32, 40, 85},
+  {"TOMATO", 45, 18, 30, 50, 80},
+  {"PEPPER", 40, 18, 30, 45, 80},
+  {"CUCUMBER", 55, 18, 30, 60, 90},
+  {"LETTUCE", 40, 10, 24, 50, 80},
+  {"SPINACH", 40, 10, 24, 50, 80},
+  {"BASIL", 45, 18, 30, 45, 80},
+  {"MINT", 50, 15, 28, 50, 85},
+  {"STRAWBERRY", 45, 15, 26, 55, 85},
+  {"BEAN", 45, 18, 30, 50, 80},
+  {"RADISH", 40, 10, 24, 45, 75},
+  {"MARIGOLD", 35, 18, 30, 40, 75}
+};
+const uint8_t CROP_COUNT = 12;
+
+struct Settings {
+  uint16_t magic;
+  uint8_t crop;
+  uint16_t targetHeightCm;
+  float soilReferenceCm;
+  float customSoilMin;
+  float customTempMin;
+  float customTempMax;
+  float customHumMin;
+  float customHumMax;
+};
+const uint16_t SETTINGS_MAGIC = 0x4353; // changed when custom profile fields were added
+Settings settings;
+
+// ---------- Runtime ----------
+Servo scanServo;
+DHT dht(PIN_DHT, DHT11);
+bool poweredOn = false;
+float tankMl = TANK_CAPACITY_ML;
+float lastHeightCm = -1;
+float lastPlantDistanceCm = -1;
+float lastT = NAN;
+float lastH = NAN;
+int lastS1 = 0;
+int lastS2 = 0;
+int lastAir = 0;
+uint8_t lastAlerts = 0;
+bool refillSuspected = false;
+bool everWatered = false;
+unsigned long lastWaterMs = 0;
+unsigned long lastSensorMs = 0;
+unsigned long lastReportMs = 0;
+unsigned long lastFinderCycleMs = 0;
+unsigned long lastMotionMs = 0;
+unsigned long motionCount = 0;
+
+// ---------- UI ----------
+enum UiMode : uint8_t { UI_OFF, UI_RUN, UI_CHOOSE_CROP, UI_CHOOSE_HEIGHT, UI_SAVED };
+UiMode uiMode = UI_OFF;
+uint8_t oldButtons = 0x3F;
+
+uint8_t buttonMask() {
+  uint8_t m = 0;
+  if (digitalRead(PIN_ON) == LOW) m |= 1 << 0;
+  if (digitalRead(PIN_OFF) == LOW) m |= 1 << 1;
+  if (digitalRead(PIN_K3) == LOW) m |= 1 << 2;
+  if (digitalRead(PIN_K4) == LOW) m |= 1 << 3;
+  if (digitalRead(PIN_K5) == LOW) m |= 1 << 4;
+  return m;
+}
+
+bool newPress(uint8_t mask, uint8_t bit) {
+  return (mask & (1 << bit)) && !(oldButtons & (1 << bit));
+}
+
+uint8_t potCrop() {
+  return (uint8_t)constrain((long)analogRead(PIN_POT) * CROP_COUNT / 1024L, 0, CROP_COUNT - 1);
+}
+
+uint16_t potHeightCm() {
+  return (uint16_t)map(analogRead(PIN_POT), 0, 1023, 10, 150);
+}
+
+void loadSettings() {
+  EEPROM.get(0, settings);
+  if (settings.magic != SETTINGS_MAGIC || settings.crop >= CROP_COUNT ||
+      settings.targetHeightCm < 10 || settings.targetHeightCm > 150) {
+    settings.magic = SETTINGS_MAGIC;
+    settings.crop = 0;
+    settings.targetHeightCm = 30;
+    settings.soilReferenceCm = -1;
+    settings.customSoilMin = 35;
+    settings.customTempMin = 15;
+    settings.customTempMax = 32;
+    settings.customHumMin = 40;
+    settings.customHumMax = 85;
+    EEPROM.put(0, settings);
+  }
+}
+
+void saveSettings() {
+  EEPROM.put(0, settings);
+}
+
+void loadTank() {
+  uint16_t stored;
+  EEPROM.get(sizeof(Settings), stored);
+  if (stored > TANK_CAPACITY_ML) stored = TANK_CAPACITY_ML;
+  tankMl = stored;
+}
+
+void saveTank() {
+  uint16_t stored = (uint16_t)constrain((int)tankMl, 0, (int)TANK_CAPACITY_ML);
+  EEPROM.put(sizeof(Settings), stored);
+}
+
+// ---------- Sensors ----------
+float readDistanceCm(uint8_t trig, uint8_t echo) {
+  digitalWrite(trig, LOW);
+  delayMicroseconds(2);
+  digitalWrite(trig, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(trig, LOW);
+  unsigned long us = pulseIn(echo, HIGH, 30000UL);
+  return us ? us / 58.0 : -1;
+}
+
+int readSoilPct(uint8_t pin) {
+  long sum = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    sum += analogRead(pin);
+    delay(3);
+  }
+  return constrain(map(sum / 8, SOIL_RAW_DRY, SOIL_RAW_WET, 0, 100), 0, 100);
+}
+
+int readAirRaw() {
+  long sum = 0;
+  for (uint8_t i = 0; i < 8; i++) {
+    sum += analogRead(PIN_AIR);
+    delay(3);
+  }
+  return sum / 8;
+}
+
+// Moving ultrasonic sensor: scans the plant top.
+float scanPlantHeight() {
+  float nearest = -1;
+  scanServo.attach(PIN_SERVO);
+  for (int deg = 0; deg <= 180; deg += 15) {
+    scanServo.write(deg);
+    delay(180);
+    float d = readDistanceCm(PIN_SCAN_TRIG, PIN_SCAN_ECHO);
+    if (d > 0 && d <= SCAN_MAX_CM && (nearest < 0 || d < nearest)) nearest = d;
+  }
+  scanServo.write(90);
+  delay(250);
+  scanServo.detach();
+  if (nearest < 0) return -1;
+  float reference = settings.soilReferenceCm > 0 ? settings.soilReferenceCm : 60.0;
+  float height = reference - nearest;
+  return height >= 0 ? height : -1;
+}
+
+void calibrateUltrasound() {
+  // Lower fixed sensor points at the soil/plant reference surface.
+  float reference = readDistanceCm(PIN_FRONT_TRIG, PIN_FRONT_ECHO);
+  if (reference > 0 && reference <= SCAN_MAX_CM) settings.soilReferenceCm = reference;
+  lastPlantDistanceCm = reference;
+  lastHeightCm = scanPlantHeight();
+}
+
+// ---------- Pump ----------
+float activeSoilMin();
+float activeTempMin();
+float activeTempMax();
+float activeHumMin();
+float activeHumMax();
+
+void runPump(unsigned long ms) {
+  digitalWrite(PIN_PUMP, HIGH);
+  delay(ms);
+  digitalWrite(PIN_PUMP, LOW);
+}
+
+void waterOnce() {
+  if (!poweredOn || tankMl < SHOT_ML) return;
+  runPump((unsigned long)(SHOT_ML / PUMP_ML_PER_SEC * 1000.0));
+  tankMl -= SHOT_ML;
+  saveTank();
+  lastWaterMs = millis();
+  everWatered = true;
+}
+
+bool waterFailed(int beforeSoil, int afterSoil) {
+  return beforeSoil < activeSoilMin() && afterSoil < beforeSoil + 3;
+}
+
+float activeSoilMin() { return settings.crop == 0 ? settings.customSoilMin : CROPS[settings.crop].soilMin; }
+float activeTempMin() { return settings.crop == 0 ? settings.customTempMin : CROPS[settings.crop].tempMin; }
+float activeTempMax() { return settings.crop == 0 ? settings.customTempMax : CROPS[settings.crop].tempMax; }
+float activeHumMin() { return settings.crop == 0 ? settings.customHumMin : CROPS[settings.crop].humMin; }
+float activeHumMax() { return settings.crop == 0 ? settings.customHumMax : CROPS[settings.crop].humMax; }
+
+uint8_t alertMask() {
+  uint8_t a = 0;
+  int soilAvg = lastS1; // one installed soil sensor; A1 is intentionally unused
+  if (!isnan(lastT) && (lastT < activeTempMin() || lastT > activeTempMax())) a |= 1;
+  if (!isnan(lastH) && (lastH < activeHumMin() || lastH > activeHumMax())) a |= 2;
+  if (lastAir > 400) a |= 4;
+  if (soilAvg < activeSoilMin() && tankMl < SHOT_ML) a |= 8;
+  // No second soil probe is installed, so the probe-mismatch alert is disabled.
+  if (tankMl < SHOT_ML) a |= 32;
+  if (refillSuspected) a |= 64;
+  if (lastPlantDistanceCm < 0) a |= 128;
+  return a;
+}
+
+// ---------- Finder light ----------
+void finderTick() {
+  if (!FINDER_ENABLED || !poweredOn) {
+    digitalWrite(PIN_FINDER, LOW);
+    return;
+  }
+  unsigned long now = millis();
+  unsigned long phase = (now - lastFinderCycleMs) % FINDER_PERIOD_MS;
+  // Three short flashes at the start of each 30-second period.
+  bool on = (phase < 150) || (phase >= 300 && phase < 450) || (phase >= 600 && phase < 750);
+  digitalWrite(PIN_FINDER, on ? HIGH : LOW);
+}
+
+// ---------- User interface ----------
+void handleButtons() {
+  static unsigned long lastRead = 0;
+  unsigned long now = millis();
+  if (now - lastRead < BUTTON_INTERVAL_MS) return;
+  lastRead = now;
+
+  uint8_t buttons = buttonMask();
+  if (newPress(buttons, 0)) {
+    poweredOn = true;
+    uiMode = UI_RUN;
+  }
+  if (newPress(buttons, 1)) {
+    poweredOn = false;
+    uiMode = UI_OFF;
+    digitalWrite(PIN_PUMP, LOW);
+    digitalWrite(PIN_FINDER, LOW);
+  }
+  if (newPress(buttons, 2)) {
+    if (uiMode == UI_RUN) {
+      uiMode = UI_CHOOSE_CROP;
+    } else if (uiMode == UI_CHOOSE_CROP) {
+      settings.crop = potCrop();
+      uiMode = UI_CHOOSE_HEIGHT;
+    }
+  }
+  if (newPress(buttons, 3)) {
+    if (uiMode == UI_CHOOSE_HEIGHT) {
+      settings.targetHeightCm = potHeightCm();
+      calibrateUltrasound();
+      saveSettings();
+      uiMode = UI_SAVED;
+    } else if (uiMode == UI_SAVED) {
+      uiMode = UI_RUN;
+    }
+  }
+  if (newPress(buttons, 4)) {
+    if (uiMode == UI_CHOOSE_CROP || uiMode == UI_CHOOSE_HEIGHT || uiMode == UI_SAVED) {
+      loadSettings();
+      uiMode = UI_RUN;
+    }
+  }
+  if (uiMode == UI_CHOOSE_CROP) settings.crop = potCrop();
+  if (uiMode == UI_CHOOSE_HEIGHT) settings.targetHeightCm = potHeightCm();
+  oldButtons = buttons;
+}
+
+// ---------- Offline diagnostics ----------
+void report() {
+  Serial.print(F("{\"crop\":\"")); Serial.print(CROPS[settings.crop].name);
+  Serial.print(F("\",\"heightTarget\":")); Serial.print(settings.targetHeightCm);
+  Serial.print(F(",\"t\":")); if (isnan(lastT)) Serial.print(F("null")); else Serial.print(lastT, 1);
+  Serial.print(F(",\"h\":")); if (isnan(lastH)) Serial.print(F("null")); else Serial.print(lastH, 0);
+  Serial.print(F(",\"s1\":")); Serial.print(lastS1);
+  Serial.print(F(",\"s2\":")); Serial.print(lastS2);
+  Serial.print(F(",\"air\":")); Serial.print(lastAir);
+  Serial.print(F(",\"plantHeight\":")); if (lastHeightCm < 0) Serial.print(F("null")); else Serial.print(lastHeightCm, 1);
+  Serial.print(F(",\"plantDistance\":")); if (lastPlantDistanceCm < 0) Serial.print(F("null")); else Serial.print(lastPlantDistanceCm, 1);
+  Serial.print(F(",\"tank\":")); Serial.print(tankMl, 0);
+  Serial.print(F(",\"alerts\":")); Serial.print(lastAlerts);
+  Serial.println(F("}"));
+}
+
+void sample() {
+  lastT = dht.readTemperature();
+  lastH = dht.readHumidity();
+  lastS1 = readSoilPct(PIN_SOIL1);
+  lastS2 = lastS1; // mirror for compatibility; no second soil sensor is installed
+  lastAir = readAirRaw();
+  lastPlantDistanceCm = readDistanceCm(PIN_FRONT_TRIG, PIN_FRONT_ECHO);
+  int beforeSoil = (lastS1 + lastS2) / 2;
+
+  if (poweredOn && uiMode == UI_RUN && beforeSoil < activeSoilMin() && tankMl >= SHOT_ML &&
+      (!everWatered || millis() - lastWaterMs >= WATER_COOLDOWN_MS)) {
+    waterOnce();
+    delay(1500);
+    int afterSoil = readSoilPct(PIN_SOIL1);
+    refillSuspected = waterFailed(beforeSoil, afterSoil);
+  }
+  lastAlerts = alertMask();
+}
+
+void applyRemoteConfig(char *line) {
+  char *token = strtok(line, " ");
+  while ((token = strtok(NULL, " ")) != NULL) {
+    char *equals = strchr(token, '=');
+    if (!equals) continue;
+    *equals = 0;
+    float value = atof(equals + 1);
+    if (!strcmp(token, "soilMin")) settings.customSoilMin = value;
+    else if (!strcmp(token, "tMin")) settings.customTempMin = value;
+    else if (!strcmp(token, "tMax")) settings.customTempMax = value;
+    else if (!strcmp(token, "hMin")) settings.customHumMin = value;
+    else if (!strcmp(token, "hMax")) settings.customHumMax = value;
+    else if (!strcmp(token, "height")) settings.targetHeightCm = constrain((int)value, 10, 150);
+  }
+  settings.crop = 0;
+  saveSettings();
+}
+
+void readRemoteCommands() {
+  static char line[160];
+  static uint8_t length = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\n' || c == '\r') {
+      line[length] = 0;
+      if (!strncmp(line, "CFG ", 4)) applyRemoteConfig(line);
+      else if (!strcmp(line, "REFILL")) { tankMl = TANK_CAPACITY_ML; saveTank(); }
+      length = 0;
+    } else if (length < sizeof(line) - 1) {
+      line[length++] = c;
+    }
+  }
+}
+
+void setup() {
+  // D0/D1 are reserved for hardware serial to the ESP8266.
+  Serial.begin(9600);
+  pinMode(PIN_ON, INPUT_PULLUP);
+  pinMode(PIN_OFF, INPUT_PULLUP);
+  pinMode(PIN_K3, INPUT_PULLUP);
+  pinMode(PIN_K4, INPUT_PULLUP);
+  pinMode(PIN_K5, INPUT_PULLUP);
+  pinMode(PIN_FINDER, OUTPUT);
+  pinMode(PIN_PIR, INPUT);
+  pinMode(PIN_SCAN_TRIG, OUTPUT); pinMode(PIN_SCAN_ECHO, INPUT);
+  pinMode(PIN_FRONT_TRIG, OUTPUT); pinMode(PIN_FRONT_ECHO, INPUT);
+  pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW);
+  dht.begin();
+  loadSettings();
+  loadTank();
+}
+
+void loop() {
+  readRemoteCommands();
+  handleButtons();
+  finderTick();
+  unsigned long now = millis();
+
+  if (poweredOn && digitalRead(PIN_PIR) == HIGH && now - lastMotionMs > 30000UL) {
+    motionCount++;
+    lastMotionMs = now;
+  }
+  if (poweredOn && uiMode == UI_RUN && now - lastSensorMs >= SENSOR_INTERVAL_MS) {
+    lastSensorMs = now;
+    sample();
+  }
+  if (poweredOn && uiMode == UI_RUN && now - lastReportMs >= REPORT_INTERVAL_MS) {
+    lastReportMs = now;
+    report();
+  }
+}

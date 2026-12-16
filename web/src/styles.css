@@ -1,0 +1,16 @@
+@import 'tailwindcss';
+@import '@heroui/styles';
+
+:root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background: #07110d; }
+body { margin: 0; min-width: 320px; background: radial-gradient(circle at 12% 0%, #173c28 0, #07110d 42rem); color: #ecf7ef; }
+.app-shell { max-width: 1120px; margin: 0 auto; padding: 32px 20px 80px; }
+.topbar, .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.kicker { margin: 0 0 8px; color: #b9ef67; font-size: 11px; font-weight: 800; letter-spacing: .16em; }
+h1, h2, p { margin-top: 0; } h1 { margin-bottom: 8px; font-size: clamp(2rem, 5vw, 4rem); letter-spacing: -.065em; } h2 { margin-bottom: 0; font-size: 1.35rem; } .subtitle, .helper { color: #9cad9e; }
+.hero-card { display: flex; align-items: center; justify-content: space-between; min-height: 260px; margin: 30px 0 16px; padding: 30px; overflow: hidden; border: 1px solid #96cf60; border-radius: 28px; background: linear-gradient(135deg, #c9ff71, #79c66c); color: #102318; }
+.hero-card .kicker { color: #214728; } .hero-temperature { margin: 8px 0; font-size: clamp(4rem, 12vw, 8rem); font-weight: 800; line-height: .95; letter-spacing: -.1em; } .hero-meta { margin: 0; font-weight: 700; } .pulse-orb { width: 120px; height: 120px; border-radius: 50%; background: rgba(16,35,24,.16); box-shadow: 0 0 0 22px rgba(16,35,24,.07), 0 0 0 44px rgba(16,35,24,.04); }
+.metrics-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; } .metric { min-height: 126px; padding: 18px; background: rgba(20, 37, 27, .82); border: 1px solid #294433; } .metric-label { margin: 0; color: #9cad9e; font-size: .82rem; } .metric-value { margin: 24px 0 0; font-size: 2rem; font-weight: 800; } .metric-value span { margin-left: 4px; color: #9cad9e; font-size: .8rem; font-weight: 500; } .metric-warning { border-color: #d28b45; }
+.section-card { margin-top: 14px; padding: 22px; background: rgba(20, 37, 27, .78); border: 1px solid #294433; } .section-card hr { margin: 18px 0; border-color: #294433; } .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px; } .helper { margin: 16px 0 0; font-size: .86rem; }
+.hero-select-field { display: flex; flex-direction: column; gap: 7px; } .hero-select-field > label { color: #9cad9e; font-size: .8rem; }
+.event-list { margin-top: 4px; } .event-row { display: grid; grid-template-columns: 1.2fr 1fr 2fr; gap: 12px; padding: 13px 0; border-bottom: 1px solid #294433; font-size: .82rem; } .event-row span, .event-row small { color: #9cad9e; }
+@media (max-width: 700px) { .app-shell { padding: 22px 14px 60px; } .topbar, .section-heading { align-items: flex-start; flex-direction: column; } .hero-card { min-height: 220px; padding: 22px; } .pulse-orb { width: 70px; height: 70px; } .metrics-grid { grid-template-columns: repeat(2, 1fr); } .form-grid { grid-template-columns: 1fr; } .event-row { grid-template-columns: 1fr; gap: 3px; } }
