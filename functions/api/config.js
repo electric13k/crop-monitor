@@ -17,10 +17,6 @@ export async function onRequestGet({ request, env }) {
 }
 
 export async function onRequestPost({ request, env }) {
-  const token = request.headers.get('X-Admin-Token') || '';
-  if (!env.ADMIN_TOKEN || token !== env.ADMIN_TOKEN) {
-    return Response.json({ error: 'unauthorized' }, { status: 401 });
-  }
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== 'object') return Response.json({ error: 'invalid_payload' }, { status: 400 });
   const deviceId = String(body.deviceId || 'crop-monitor-01');

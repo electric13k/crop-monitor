@@ -27,6 +27,9 @@ long lastRefillSeq = 0;
 unsigned long lastDisplay = 0;
 unsigned long lastWifiAttempt = 0;
 uint8_t displayPage = 0;
+unsigned long lastBlink = 0;
+bool displayVisible = true;
+String lastUi = "";
 
 float numberFromJson(const String &json, const String &key, float fallback = 0) {
   String marker = "\"" + key + "\":";
@@ -39,6 +42,15 @@ float numberFromJson(const String &json, const String &key, float fallback = 0) 
   return json.substring(p, e).toFloat();
 }
 
+String stringFromJson(const String &json, const String &key, const String &fallback = "") {
+  String marker = "\"" + key + "\":\"";
+  int p = json.indexOf(marker);
+  if (p < 0) return fallback;
+  p += marker.length();
+  int e = json.indexOf('"', p);
+  return e < 0 ? fallback : json.substring(p, e);
+}
+
 void connectWifi() {
   if (WiFi.status() == WL_CONNECTED) return;
   if (millis() - lastWifiAttempt < 10000UL) return;
@@ -47,25 +59,64 @@ void connectWifi() {
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 }
 
-void showNumber(int value) {
-  value = constrain(value, -999, 9999);
-  display.showNumberDec(value, false);
+uint8_t segmentFor(char c) {
+  switch (c) {
+    case 'C': return 0x39; case 'E': return 0x79; case 'H': return 0x76;
+    case 'S': return 0x6D; case 'd': return 0x5E; case 'h': return 0x74;
+    case 't': return 0x78; default: return 0;
+  }
+}
+
+void showLabeledValue(char label, int value, char unit) {
+  value = constrain(value, 0, 999);
+  uint8_t out[4];
+  if (value <= 99) {
+    out[0] = segmentFor(label);
+    out[1] = display.encodeDigit((value / 10) % 10);
+    out[2] = display.encodeDigit(value % 10);
+    out[3] = segmentFor(unit);
+  } else {
+    out[0] = segmentFor(label);
+    out[1] = display.encodeDigit((value / 100) % 10);
+    out[2] = display.encodeDigit((value / 10) % 10);
+    out[3] = display.encodeDigit(value % 10);
+  }
+  display.setSegments(out);
+}
+
+void renderPage() {
+  if (displayPage == 0) showLabeledValue('t', (int)numberFromJson(lastJson, "t"), 'C');
+  else if (displayPage == 1) showLabeledValue('H', (int)numberFromJson(lastJson, "h"), ' ');
+  else if (displayPage == 2) showLabeledValue('S', (int)numberFromJson(lastJson, "s1"), ' ');
+  else if (displayPage == 3) showLabeledValue('h', (int)numberFromJson(lastJson, "plantHeight"), 'C');
+  else if (displayPage == 4) showLabeledValue('d', (int)numberFromJson(lastJson, "plantDistance"), 'C');
+  else if (displayPage == 5) showLabeledValue('t', (int)numberFromJson(lastJson, "tank"), ' ');
+  else showLabeledValue('E', (int)numberFromJson(lastJson, "alerts"), ' ');
 }
 
 void showPage() {
-  if (millis() - lastDisplay < 2500UL) return;
-  lastDisplay = millis();
-  display.clear();
-  displayPage = (displayPage + 1) % 6;
-  if (displayPage == 0) showNumber((int)numberFromJson(lastJson, "t"));
-  else if (displayPage == 1) showNumber((int)numberFromJson(lastJson, "h"));
-  else if (displayPage == 2) showNumber((int)numberFromJson(lastJson, "s1"));
-  else if (displayPage == 3) showNumber((int)numberFromJson(lastJson, "plantHeight"));
-  else if (displayPage == 4) showNumber((int)numberFromJson(lastJson, "tank"));
-  else {
-    int errors = (int)numberFromJson(lastJson, "alerts");
-    if (errors) display.showNumberDecEx(errors, 0b01000000, false);
-    else display.showNumberDec(0, false);
+  unsigned long now = millis();
+  String ui = stringFromJson(lastJson, "ui", "RUN");
+  bool editing = ui.startsWith("EDIT_");
+  if (ui != lastUi) {
+    lastUi = ui;
+    displayVisible = true;
+    lastBlink = now;
+  }
+  if (editing && now - lastBlink >= 450UL) {
+    lastBlink = now;
+    displayVisible = !displayVisible;
+  }
+  if (now - lastDisplay >= 2500UL) {
+    lastDisplay = now;
+    displayPage = (displayPage + 1) % 7;
+  }
+  if (!displayVisible) { display.clear(); return; }
+  if (editing) {
+    int editValue = (int)numberFromJson(lastJson, "editValue");
+    showLabeledValue('E', editValue, ui == "EDIT_CROP" ? 'C' : 'h');
+  } else {
+    renderPage();
   }
 }
 

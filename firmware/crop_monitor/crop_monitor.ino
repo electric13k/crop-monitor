@@ -6,8 +6,8 @@
 //   -> choose plant height with the same potentiometer -> press K4 to save.
 //
 // K1 ON, K2 OFF, K3 CROP/CALIBRATE, K4 OK, K5 CANCEL.
-// The buzzer and the six status LEDs are omitted to fit the Uno without extra
-// hardware. One finder LED remains and flashes three times every 30 seconds.
+// A buzzer uses the previously unused A1 pin. One finder LED remains and flashes
+// three times every 30 seconds.
 // Without an RTC or light sensor, the Uno cannot know actual night; the finder
 // pattern therefore runs continuously. It is easy to disable with the constant
 // FINDER_ENABLED below.
@@ -36,7 +36,7 @@ const uint8_t PIN_K3         = 11;  // K3 crop/calibration
 const uint8_t PIN_K4         = 12;  // K4 OK
 const uint8_t PIN_K5         = 13;  // K5 CANCEL
 const uint8_t PIN_SOIL1      = A0;
-const uint8_t PIN_SOIL2      = A1;  // unused spare; kept for pin-map compatibility
+const uint8_t PIN_BUZZER     = A1;  // active buzzer or piezo
 const uint8_t PIN_AIR        = A2;
 const uint8_t PIN_POT        = A3;  // 10 kOhm potentiometer wiper
 const uint8_t PIN_ON         = 10;  // K1; moved off D0 for ESP8266 serial
@@ -51,6 +51,7 @@ const float PUMP_ML_PER_SEC = 25.0;
 const float TANK_CAPACITY_ML = 650.0;
 const float SHOT_ML = 150.0;
 const float SCAN_MAX_CM = 150.0;
+const float MIN_SAFE_CROP_DISTANCE_CM = 10.0;
 const unsigned long WATER_COOLDOWN_MS = 20UL * 60UL * 1000UL;
 const unsigned long SENSOR_INTERVAL_MS = 2000UL;
 const unsigned long REPORT_INTERVAL_MS = 10000UL;
@@ -118,6 +119,9 @@ unsigned long lastReportMs = 0;
 unsigned long lastFinderCycleMs = 0;
 unsigned long lastMotionMs = 0;
 unsigned long motionCount = 0;
+unsigned long buzzerNextMs = 0;
+uint8_t buzzerRemaining = 0;
+bool buzzerOn = false;
 
 // ---------- UI ----------
 enum UiMode : uint8_t { UI_OFF, UI_RUN, UI_CHOOSE_CROP, UI_CHOOSE_HEIGHT, UI_SAVED };
@@ -188,6 +192,33 @@ float readDistanceCm(uint8_t trig, uint8_t echo) {
   digitalWrite(trig, LOW);
   unsigned long us = pulseIn(echo, HIGH, 30000UL);
   return us ? us / 58.0 : -1;
+}
+
+void requestBeeps(uint8_t count) {
+  if (!poweredOn || count == 0) return;
+  if (buzzerRemaining < count) buzzerRemaining = count;
+  if (!buzzerNextMs) buzzerNextMs = millis();
+}
+
+void buzzerTick() {
+  if (!poweredOn || buzzerRemaining == 0) {
+    noTone(PIN_BUZZER);
+    buzzerOn = false;
+    buzzerNextMs = 0;
+    return;
+  }
+  unsigned long now = millis();
+  if (now < buzzerNextMs) return;
+  if (!buzzerOn) {
+    tone(PIN_BUZZER, 2400);
+    buzzerOn = true;
+    buzzerNextMs = now + 90;
+  } else {
+    noTone(PIN_BUZZER);
+    buzzerOn = false;
+    buzzerRemaining--;
+    buzzerNextMs = now + (buzzerRemaining ? 110 : 0);
+  }
 }
 
 int readSoilPct(uint8_t pin) {
@@ -269,16 +300,25 @@ float activeHumMax() { return settings.crop == 0 ? settings.customHumMax : CROPS
 
 uint8_t alertMask() {
   uint8_t a = 0;
-  int soilAvg = lastS1; // one installed soil sensor; A1 is intentionally unused
+  int soilAvg = lastS1; // one installed soil sensor; A1 is the buzzer output
   if (!isnan(lastT) && (lastT < activeTempMin() || lastT > activeTempMax())) a |= 1;
   if (!isnan(lastH) && (lastH < activeHumMin() || lastH > activeHumMax())) a |= 2;
   if (lastAir > 400) a |= 4;
   if (soilAvg < activeSoilMin() && tankMl < SHOT_ML) a |= 8;
+  if (lastPlantDistanceCm > 0 && lastPlantDistanceCm < MIN_SAFE_CROP_DISTANCE_CM) a |= 16;
   // No second soil probe is installed, so the probe-mismatch alert is disabled.
   if (tankMl < SHOT_ML) a |= 32;
   if (refillSuspected) a |= 64;
   if (lastPlantDistanceCm < 0) a |= 128;
   return a;
+}
+
+const char *uiModeName() {
+  if (uiMode == UI_CHOOSE_CROP) return "EDIT_CROP";
+  if (uiMode == UI_CHOOSE_HEIGHT) return "EDIT_HEIGHT";
+  if (uiMode == UI_SAVED) return "SAVED";
+  if (uiMode == UI_RUN) return "RUN";
+  return "OFF";
 }
 
 // ---------- Finder light ----------
@@ -354,6 +394,10 @@ void report() {
   Serial.print(F(",\"plantDistance\":")); if (lastPlantDistanceCm < 0) Serial.print(F("null")); else Serial.print(lastPlantDistanceCm, 1);
   Serial.print(F(",\"tank\":")); Serial.print(tankMl, 0);
   Serial.print(F(",\"alerts\":")); Serial.print(lastAlerts);
+  Serial.print(F(",\"ui\":\"")); Serial.print(uiModeName()); Serial.print(F("\""));
+  Serial.print(F(",\"editValue\":"));
+  if (uiMode == UI_CHOOSE_CROP) Serial.print(settings.crop);
+  else Serial.print(settings.targetHeightCm);
   Serial.println(F("}"));
 }
 
@@ -364,6 +408,9 @@ void sample() {
   lastS2 = lastS1; // mirror for compatibility; no second soil sensor is installed
   lastAir = readAirRaw();
   lastPlantDistanceCm = readDistanceCm(PIN_FRONT_TRIG, PIN_FRONT_ECHO);
+  lastHeightCm = scanPlantHeight();
+  if (lastHeightCm >= 0) requestBeeps(2); // two short beeps: moving sensor sees crop
+  if (lastPlantDistanceCm > 0 && lastPlantDistanceCm < MIN_SAFE_CROP_DISTANCE_CM) requestBeeps(3); // three: crop too close
   int beforeSoil = (lastS1 + lastS2) / 2;
 
   if (poweredOn && uiMode == UI_RUN && beforeSoil < activeSoilMin() && tankMl >= SHOT_ML &&
@@ -423,6 +470,7 @@ void setup() {
   pinMode(PIN_SCAN_TRIG, OUTPUT); pinMode(PIN_SCAN_ECHO, INPUT);
   pinMode(PIN_FRONT_TRIG, OUTPUT); pinMode(PIN_FRONT_ECHO, INPUT);
   pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW);
+  pinMode(PIN_BUZZER, OUTPUT); noTone(PIN_BUZZER);
   dht.begin();
   loadSettings();
   loadTank();
@@ -431,6 +479,7 @@ void setup() {
 void loop() {
   readRemoteCommands();
   handleButtons();
+  buzzerTick();
   finderTick();
   unsigned long now = millis();
 
@@ -442,7 +491,7 @@ void loop() {
     lastSensorMs = now;
     sample();
   }
-  if (poweredOn && uiMode == UI_RUN && now - lastReportMs >= REPORT_INTERVAL_MS) {
+  if (poweredOn && now - lastReportMs >= REPORT_INTERVAL_MS) {
     lastReportMs = now;
     report();
   }

@@ -48,7 +48,7 @@ Every GND listed below must eventually connect to the same LM2596 OUT− rail.
 | D12 | K4 button output | OK |
 | D13 | K5 button output | CANCEL |
 | A0 | Soil module A0 | The one soil-moisture sensor |
-| A1 | Nothing | Unused; do not connect a second soil sensor |
+| A1 | Buzzer + | Short detection/error beeps; do not connect a second soil sensor |
 | A2 | MQ-135 A0 | The one air-quality sensor |
 | A3 | Potentiometer wiper | Crop selection and target-height setting |
 | A4 | Finder LED through suitable resistor | Periodic finder flashes |
@@ -203,6 +203,14 @@ HW-069 GND -> ESP8266 GND
 ```
 
 The ESP8266 stores Uno readings in LittleFS, uploads batches to Cloudflare when Wi-Fi is available, polls crop configuration, and drives the rotating/flashing display pages.
+
+### Buzzer and display behavior
+
+Connect an active buzzer module or piezo buzzer with its positive lead to Uno A1 and its negative lead to common GND. The Uno gives **two short beeps** when the moving servo-mounted ultrasonic sensor detects the crop top. It gives **three short beeps** when the lower fixed ultrasonic sensor measures less than 10 cm from the crop. Alert bit `16` is also set for the too-close condition.
+
+The TM1637 display is driven by the ESP8266 and rotates every 2.5 seconds. The four-digit format uses a short label plus a value: `t25C` temperature in °C, `H060` humidity %, `S045` soil %, `h030` crop height in cm, `d012` lower-sensor crop distance in cm, `t650` tank estimate in mL, and `E016` alert mask. Values over two digits use all three numeric positions, so the unit letter is omitted but the page label identifies the unit.
+
+While the Uno is in crop or height edit mode, the display shows `E##C` for crop-sector editing or `E##h` for height editing and blinks. After K4 saves the setting, the display becomes solid; the next rotation returns to the normal telemetry pages. The display cannot show full words or arbitrary unit text because a TM1637 has only four seven-segment digits, so compact labels are used.
 
 ## 11. Final data path
 
