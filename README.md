@@ -1,13 +1,13 @@
-# Crop Monitor — hybrid Arduino Uno + ESP8266
+# Crop Monitor — hybrid Arduino Uno + ESP32
 
-This build uses the Arduino Uno for real-time sensors, calibration, automatic watering, and relay safety. A NodeMCU ESP8266 provides Wi-Fi, the phone dashboard, and the HW-069/TM1637 4-digit display. Cloudflare Pages hosts the dashboard and API.
+This build uses the Arduino Uno for real-time sensors, calibration, automatic watering, and relay safety. A NodeMCU ESP32 provides Wi-Fi, the phone dashboard, and the HW-069/TM1637 4-digit display. Cloudflare Pages hosts the dashboard and API.
 
 The referenced [Smart Crop Monitoring System](https://github.com/Abhishek-A2077/Smart-Crop-Monitoring-System) was used as a dashboard/MQTT data-model reference. Its Python script simulates sensors; it is not the device firmware. Do not reuse its exposed MQTT token.
 
 ## Files
 
-- `firmware/crop_monitor/crop_monitor.ino` — Uno sensors, buttons, servo, relay pump, EEPROM, and JSON serial output.
-- `firmware/esp8266_crop_monitor/esp8266_crop_monitor.ino` — ESP8266 Wi-Fi upload and TM1637 display.
+- `firmware/crop_monitor/crop_monitor.ino` — Uno sensors, servo, relay pump, buzzer, EEPROM, and JSON serial output.
+- `firmware/esp32_crop_monitor/esp32_crop_monitor.ino` — ESP32 buttons, Wi-Fi upload, menu, and TM1637 display.
 - `site/` — Cloudflare Pages mobile dashboard.
 - `web/` — HeroUI v3 React dashboard source.
 - `functions/api/` — Cloudflare Pages Functions and KV API.
@@ -33,8 +33,8 @@ Use a 5 V converter/supply rated for at least 3 A; 5 A is preferable because a p
 
 | Uno pin | Connection |
 |---|---|
-| D0 | Hardware serial TX to ESP8266 RX through divider |
-| D1 | Hardware serial RX from ESP8266 TX |
+| D0 | Hardware serial TX to ESP32 RX through divider |
+| D1 | Hardware serial RX from ESP32 TX |
 | D2 | DHT11 DATA |
 | D3 | PIR OUT |
 | D4/D5 | Moving plant-height HC-SR04 TRIG/ECHO |
@@ -46,24 +46,24 @@ Use a 5 V converter/supply rated for at least 3 A; 5 A is preferable because a p
 | D12 | K4 OK |
 | D13 | K5 CANCEL |
 | A0 | Single soil module A0 |
-| A1 | Unused |
+| A1 | Buzzer + |
 | A2 | MQ-135 module A0 |
-| A3 | Potentiometer wiper |
+| A3 | Unused |
 | A4 | Finder LED |
 | A5 | K2 OFF |
 
-The Uno uses 5 V logic. The ESP8266 uses 3.3 V logic.
+The Uno uses 5 V logic. The ESP32 uses 3.3 V logic.
 
 ## Serial voltage divider
 
 ```text
-Uno D0/TX -> 1 kΩ -> ESP8266 RX
-ESP8266 RX -> 2 kΩ -> GND
-ESP8266 TX -> Uno D1/RX
-Uno GND <-> ESP8266 GND
+Uno D0/TX -> 1 kΩ -> ESP32 GPIO16/RX2
+ESP32 GPIO16/RX2 -> 2 kΩ -> GND
+ESP32 GPIO17/TX2 -> Uno D1/RX
+Uno GND <-> ESP32 GND
 ```
 
-Do not connect Uno TX directly to ESP8266 RX.
+Do not connect Uno TX directly to ESP32 GPIO16/RX2.
 
 ## Sensors
 
@@ -77,24 +77,27 @@ Lower fixed HC-SR04:      TRIG→D6, ECHO→D7
 Single soil module: VCC→5V, GND→GND, A0→Uno A0, D0 unused
 MQ-135:             VCC→5V, GND→GND, A0→Uno A2, D0 unused
 
-Potentiometer: outer pins→5V/GND, wiper→A3
+No potentiometer is required. The ESP32 button module controls crop and height selection.
 ```
 
 The moving ultrasonic sensor measures plant height. The lower fixed sensor measures the plant/soil reference distance. There is no ultrasonic sensor on top.
 
 ## Buttons
 
-The 8-key board is used as five direct inputs. Connect its VCC to 5 V and GND to GND:
+The 8-key board is connected to the ESP32. Connect its common GND to ESP32 GND. The ESP32 uses internal pull-ups, so each pressed button connects its GPIO to GND:
 
 ```text
-K1 -> Uno D10  ON
-K2 -> Uno A5   OFF
-K3 -> Uno D11  crop selection/calibration
-K4 -> Uno D12  OK
-K5 -> Uno D13  CANCEL
+K1 -> ESP32 GPIO4   ON
+K2 -> ESP32 GPIO5   OFF
+K3 -> ESP32 GPIO13  BACK
+K4 -> ESP32 GPIO14  NEXT
+K5 -> ESP32 GPIO25  DECREASE
+K6 -> ESP32 GPIO26  INCREASE
+K7 -> ESP32 GPIO27  OK
+K8 -> ESP32 GPIO33  CANCEL
 ```
 
-Leave K6–K8 disconnected. Inputs use `INPUT_PULLUP`, so a pressed key is LOW.
+Use the ESP32 button map: K1 ON, K2 OFF, K3 BACK, K4 NEXT, K5 DECREASE, K6 INCREASE, K7 OK, K8 CANCEL. Each button connects its ESP32 GPIO to GND and uses `INPUT_PULLUP`.
 
 ## Relay and pump
 
@@ -116,16 +119,16 @@ pump negative -> common GND
 
 Use COM and NO, not NC. The pump runs only automatically when soil is below the selected threshold. There is no manual-water button.
 
-## ESP8266 and TM1637/HW-069 display
+## ESP32 and TM1637/HW-069 display
 
 ```text
-HW-069 CLK -> ESP8266 D1/GPIO5
-HW-069 DIO -> ESP8266 D2/GPIO4
-HW-069 GND -> ESP8266 GND
-HW-069 VCC -> ESP8266 3V3
+HW-069 CLK -> ESP32 GPIO18
+HW-069 DIO -> ESP32 GPIO19
+HW-069 GND -> ESP32 GND
+HW-069 VCC -> ESP32 3V3
 ```
 
-The ESP8266 firmware displays rotating values and flashing error numbers. It reads JSON from the Uno and stores every reading in its local LittleFS flash queue before attempting upload. This prevents readings from being lost during Wi-Fi outages or while the phone is disconnected.
+The ESP32 firmware displays rotating values and flashing error numbers. It reads JSON from the Uno and stores every reading in its local LittleFS flash queue before attempting upload. This prevents readings from being lost during Wi-Fi outages or while the phone is disconnected.
 
 ## Cloudflare Pages setup
 
@@ -135,23 +138,22 @@ The ESP8266 firmware displays rotating values and flashing error numbers. It rea
 4. The dashboard uses HeroUI v3 with React 19, Tailwind CSS v4, `@heroui/react`, and `@heroui/styles`.
 5. Bind a KV namespace named `CROP_KV`.
 6. Add Pages secrets:
-   - `INGEST_TOKEN` — long random token used by the ESP8266.
-   - `ADMIN_TOKEN` — long random token used by dashboard editing/refill acknowledgement.
+   - `INGEST_TOKEN` — long random token used by the ESP32.
 7. Deploy.
-8. In `firmware/esp8266_crop_monitor/esp8266_crop_monitor.ino`, set `WIFI_SSID`, `WIFI_PASSWORD`, `CLOUDFLARE_INGEST_URL`, and `INGEST_TOKEN`.
+8. In `firmware/esp32_crop_monitor/esp32_crop_monitor.ino`, set `WIFI_SSID`, `WIFI_PASSWORD`, `CLOUDFLARE_INGEST_URL`, and `INGEST_TOKEN`.
 
 The dashboard is opened from the Cloudflare Pages URL. It shows temperature, humidity, soil, plant height, distance, tank estimate, alerts, crop presets, and a custom crop form. The refill button only acknowledges that the physical tank was refilled; it does not manually run the pump.
 
 ### Data flow and live updates
 
 ```text
-Uno sensors -> ESP8266 LittleFS queue -> Cloudflare /api/ingest
+Uno sensors -> ESP32 LittleFS queue -> Cloudflare /api/ingest
                                       -> CROP_KV latest + history
 Phone dashboard <- /api/stream SSE <- Cloudflare Pages Function
 Phone dashboard <- /api/readings polling fallback
 ```
 
-The ESP8266 sends up to five queued readings per batch whenever Wi-Fi is available. Successful batches are removed from LittleFS; failed batches remain for retry. The queue is capped to approximately 24 KB and keeps the most recent entries. The dashboard opens an SSE connection to `/api/stream`, which checks the latest KV item approximately every 2.5 seconds and reconnects automatically. A 15-second `/api/readings` poll remains as a fallback for browsers or proxies that do not support streaming.
+The ESP32 sends up to five queued readings per batch whenever Wi-Fi is available. Successful batches are removed from LittleFS; failed batches remain for retry. The queue is capped to approximately 24 KB and keeps the most recent entries. The dashboard opens an SSE connection to `/api/stream`, which checks the latest KV item approximately every 2.5 seconds and reconnects automatically. A 15-second `/api/readings` poll remains as a fallback for browsers or proxies that do not support streaming.
 
 ## Crop presets and custom crop
 
@@ -163,9 +165,9 @@ The custom profile accepts a name, soil threshold, temperature range, humidity r
 
 1. Install the Adafruit DHT sensor library and Adafruit Unified Sensor library.
 2. Upload the Uno sketch with D0/D1 serial wires disconnected if necessary.
-3. Set the ESP8266 Wi-Fi and Cloudflare constants.
-4. Install `TM1637Display` in Arduino IDE. `LittleFS` is included with the ESP8266 board package; select a filesystem layout that reserves flash for LittleFS.
-5. Select a NodeMCU 1.0 ESP-12E board and upload the ESP8266 sketch.
+3. Set the ESP32 Wi-Fi and Cloudflare constants.
+4. Install `TM1637Display` in Arduino IDE. Select an ESP32 Dev Module and use the ESP32 LittleFS filesystem uploader if needed.
+5. Select an ESP32 Dev Module board and upload `firmware/esp32_crop_monitor/esp32_crop_monitor.ino`.
 6. Connect the serial divider and common ground.
 7. Set the dashboard secrets and deploy Pages.
 
