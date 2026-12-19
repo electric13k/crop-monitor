@@ -14,7 +14,7 @@
 <body>
 <main>
 <h1>Crop Monitor — Tinkercad-style breadboard wiring</h1>
-<p class="intro">This is the physical breadboard layout for the Arduino Uno + NodeMCU ESP8266 build. It is a wiring reference, not an electrical simulator. Orange is the regulated 5 V rail, grey is common ground, blue is signal, purple is serial, and red is the relay-switched pump load.</p>
+<p class="intro">This is a Tinkercad-inspired physical breadboard layout for the Arduino Uno + NodeMCU ESP8266 build. It is a wiring reference, not an electrical simulator. Orange is the regulated 5 V rail, grey is common ground, blue is signal, purple is serial, and red is the relay-switched pump load.</p>
 <div class="toolbar"><button id="zoomIn">Zoom +</button><button id="zoomOut">Zoom −</button><button id="reset">Reset view</button><span class="chip"><b>Power first:</b> adjust LM2596 OUT to exactly 5.0 V</span></div>
 <div class="frame" id="viewport">
 <svg id="diagram" class="board" viewBox="0 0 1500 1010" role="img" aria-label="Top-down Tinkercad-style crop monitor breadboard wiring diagram">
@@ -47,6 +47,22 @@
 <g aria-label="relay and servo load branch"><rect x="1060" y="285" width="260" height="112" rx="10" class="part module"/><text x="1080" y="314" class="title">5 V relay module</text><text x="1080" y="340" class="tiny">VCC → +5 V · GND → GND</text><text x="1080" y="360" class="tiny">IN ← Uno D8</text><text x="1080" y="380" class="tiny">COM → +5 V · NO → pump +</text><rect x="1060" y="480" width="260" height="112" rx="10" class="part motor"/><text x="1080" y="509" class="title">SG90 + pump branch</text><text x="1080" y="535" class="tiny">servo red → +5 V</text><text x="1080" y="555" class="tiny">servo brown/black → GND</text><text x="1080" y="575" class="tiny">servo yellow → Uno D9</text><path d="M1060 300H1010V115" class="wire power"/><path d="M1060 385H1010V163" class="wire gnd"/><path d="M1190 397V480" class="wire load" marker-end="url(#arrowRed)"/><text x="1210" y="444" class="tiny">switched 5 V</text></g>
 <!-- explicit serial divider and display -->
 <g aria-label="serial divider and display"><rect x="470" y="505" width="500" height="105" rx="10" class="part esp"/><text x="490" y="534" class="title">Serial + display connections</text><text x="490" y="560" class="tiny">Uno D0/TX → 1 kΩ → ESP RX; ESP RX → 2 kΩ → GND</text><text x="490" y="580" class="tiny">ESP TX → Uno D1/RX · all grounds common</text><text x="490" y="600" class="tiny">TM1637: CLK → ESP D1, DIO → ESP D2, VCC → ESP 3V3</text></g>
+<!-- Tinkercad-style board coordinates and physical pin silhouettes -->
+<g aria-label="breadboard coordinates and physical component details">
+ <text x="365" y="240" class="tiny">a b c d e</text><text x="918" y="240" class="tiny">f g h i j</text>
+ <text x="365" y="450" class="tiny">a b c d e</text><text x="918" y="450" class="tiny">f g h i j</text>
+ <text x="335" y="292" class="tiny">1</text><text x="335" y="328" class="tiny">5</text><text x="335" y="364" class="tiny">10</text><text x="335" y="400" class="tiny">15</text>
+ <text x="335" y="510" class="tiny">20</text><text x="335" y="564" class="tiny">25</text><text x="335" y="618" class="tiny">30</text>
+ <!-- Uno header pins -->
+ <g fill="#d9b45b" stroke="#4c3e22"><rect x="274" y="304" width="16" height="15"/><rect x="274" y="326" width="16" height="15"/><rect x="274" y="348" width="16" height="15"/><rect x="274" y="370" width="16" height="15"/><rect x="274" y="392" width="16" height="15"/><rect x="274" y="414" width="16" height="15"/></g>
+ <text x="201" y="550" class="tiny">Uno sits beside the board, like a real Tinkercad layout.</text>
+ <!-- ESP header pins -->
+ <g fill="#d9b45b" stroke="#4c3e22"><rect x="274" y="625" width="16" height="15"/><rect x="274" y="647" width="16" height="15"/><rect x="274" y="669" width="16" height="15"/><rect x="274" y="691" width="16" height="15"/></g>
+ <!-- real relay screw-terminal face -->
+ <rect x="1325" y="300" width="28" height="74" rx="4" fill="#201916" stroke="#ffbf58" stroke-width="2"/><circle cx="1339" cy="318" r="7" fill="#b7b7aa"/><circle cx="1339" cy="340" r="7" fill="#b7b7aa"/><circle cx="1339" cy="362" r="7" fill="#b7b7aa"/><text x="1360" y="321" class="tiny">COM</text><text x="1360" y="343" class="tiny">NO</text><text x="1360" y="365" class="tiny">NC</text>
+ <!-- colored jumper endpoints -->
+ <circle cx="470" cy="300" r="6" fill="#ffc15e"/><circle cx="470" cy="385" r="6" fill="#b6c1c4"/><circle cx="760" cy="300" r="6" fill="#ffc15e"/><circle cx="760" cy="385" r="6" fill="#b6c1c4"/>
+</g>
 <!-- wiring callouts -->
 <g><rect x="42" y="835" width="1410" height="110" rx="12" fill="#111d20" stroke="#38505a"/><text x="64" y="867" class="title">Build order</text><text x="64" y="894" class="txt">1. Wire battery holders in series → LM2596 IN.  2. Adjust OUT to 5.0 V with a multimeter.  3. Connect OUT+ and OUT− to the rails.</text><text x="64" y="920" class="txt">4. Add Uno/ESP power.  5. Add sensors and buttons.  6. Add servo/relay/pump load branch last. Never connect the pump to a GPIO.</text></g>
 </svg>
