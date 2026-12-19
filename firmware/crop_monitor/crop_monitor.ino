@@ -5,8 +5,8 @@
 // remain unused.
 //
 // K1 toggles ON/OFF. K3 BACK/DECREASE, K4 NEXT/INCREASE, K5 OK/SAVE/CANCEL.
-// A buzzer uses the previously unused A1 pin. One finder LED remains and flashes
-// three times every 30 seconds.
+// A buzzer uses the previously unused A1 pin. One finder LED remains ON for
+// 15 seconds, OFF for 5 seconds, then repeats.
 // Without an RTC or light sensor, the Uno cannot know actual night; the finder
 // pattern therefore runs continuously. It is easy to disable with the constant
 // FINDER_ENABLED below.
@@ -53,7 +53,9 @@ const unsigned long WATER_COOLDOWN_MS = 20UL * 60UL * 1000UL;
 const unsigned long SENSOR_INTERVAL_MS = 2000UL;
 const unsigned long REPORT_INTERVAL_MS = 10000UL;
 const unsigned long BUTTON_INTERVAL_MS = 30UL;
-const unsigned long FINDER_PERIOD_MS = 30000UL;
+const unsigned long FINDER_PERIOD_MS = 40000UL;
+const unsigned long FINDER_ON_MS = 15000UL;
+const unsigned long FINDER_OFF_MS = 5000UL;
 
 // ---------- Crop presets; selected with K3/K4 ----------
 struct CropPreset {
@@ -318,8 +320,10 @@ void finderTick() {
   }
   unsigned long now = millis();
   unsigned long phase = (now - lastFinderCycleMs) % FINDER_PERIOD_MS;
-  // Three short flashes at the start of each 30-second period.
-  bool on = (phase < 150) || (phase >= 300 && phase < 450) || (phase >= 600 && phase < 750);
+  // 15 seconds ON, 5 seconds OFF, 15 seconds ON, 5 seconds OFF.
+  bool on = phase < FINDER_ON_MS ||
+            (phase >= FINDER_ON_MS + FINDER_OFF_MS &&
+             phase < FINDER_ON_MS + FINDER_OFF_MS + FINDER_ON_MS);
   digitalWrite(PIN_FINDER, on ? HIGH : LOW);
 }
 

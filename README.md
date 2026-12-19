@@ -50,7 +50,7 @@ Use a 5 V converter/supply rated for at least 3 A; 5 A is preferable because a p
 | A1 | Buzzer + |
 | A2 | MQ-135 module A0 |
 | A3 | Unused |
-| A4 | Finder LED |
+| A4 | Finder LED: 15 s ON / 5 s OFF repeating cycle |
 | A5 | Unused K2 |
 
 The Uno uses 5 V logic. The ESP8266 uses 3.3 V logic.

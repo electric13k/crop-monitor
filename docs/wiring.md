@@ -49,7 +49,7 @@ Every GND listed below must eventually connect to the same LM2596 OUT− rail.
 | A1 | Buzzer + | Short detection/error beeps; do not connect a second soil sensor |
 | A2 | MQ-135 A0 | The one air-quality sensor |
 | A3 | unused | — |
-| A4 | Finder LED through suitable resistor | Periodic finder flashes |
+| A4 | Finder LED through suitable resistor | 15 s ON / 5 s OFF finder cycle |
 | A5 | unused K2 output | — |
 
 The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K2, K6, K7, and K8 remain unused. There is no manual watering input.
