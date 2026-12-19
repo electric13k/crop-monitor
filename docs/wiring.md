@@ -4,14 +4,12 @@ This is the authoritative text wiring reference. The visual diagram is at [`wiri
 
 ## 1. Power system
 
-Use one four-AA holder made from two 2-cell holders wired in series.
+Use your two separate 2-cell battery holders in series. Together they make one four-AA battery pack.
 
 ```text
-AA cell 1 + -> cell 2 −
-AA cell 2 + -> cell 3 −
-AA cell 3 + -> cell 4 −
-AA cell 1 − = battery-pack −
-AA cell 4 + = battery-pack +
+Holder 1 black/− -> battery-pack − -> LM2596 IN−
+Holder 1 red/+    -> Holder 2 black/−
+Holder 2 red/+    -> battery-pack + -> LM2596 IN+
 ```
 
 Connect the pack to the LM2596 buck converter:
@@ -130,8 +128,8 @@ middle/wiper -> Uno A3
 Button board:
 
 ```text
-button-board VCC -> 5 V
-button-board GND -> common GND
+button-board VCC -> shared regulated 5 V rail
+button-board GND -> common GND rail
 K1 -> Uno D10  (ON)
 K2 -> Uno A5   (OFF)
 K3 -> Uno D11  (crop selection + calibration)
@@ -140,7 +138,9 @@ K5 -> Uno D13  (CANCEL)
 K6, K7, K8 -> leave disconnected
 ```
 
-K3 is multipurpose. In run mode, press K3 to select a crop with the potentiometer, press K3 again to set target plant height with the same potentiometer, then press K4 to save and calibrate the ultrasonic sensors.
+The button board is powered from 5 V, but its button outputs only go to the Uno input pins. Do not connect its 5 V VCC or any 5 V signal to an ESP8266 GPIO. The Uno inputs use `INPUT_PULLUP`, so pressing a button connects the corresponding input to GND and reads LOW.
+
+K3 is multipurpose. In run mode, press K3 to select a crop with the potentiometer, press K3 again to set target plant height with the same potentiometer, then press K4 to save and calibrate the ultrasonic sensors. K6–K8 are not connected in this current ESP8266/Uno pin allocation.
 
 ## 8. Relay and pump
 
