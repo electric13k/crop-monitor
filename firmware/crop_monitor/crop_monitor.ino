@@ -1,9 +1,10 @@
 // Offline crop monitor for Arduino Uno - no extra ICs required.
 //
 // The button board is used without a potentiometer. K3/K4 browse or adjust,
-// K5 confirms/saves, and K6 cancels. K7 and K8 remain unused.
+// and K5 is short-press OK/SAVE or long-press CANCEL. K2, K6, K7, and K8
+// remain unused.
 //
-// K1 ON, K2 OFF, K3 BACK/DECREASE, K4 NEXT/INCREASE, K5 OK/SAVE, K6 CANCEL.
+// K1 toggles ON/OFF. K3 BACK/DECREASE, K4 NEXT/INCREASE, K5 OK/SAVE/CANCEL.
 // A buzzer uses the previously unused A1 pin. One finder LED remains and flashes
 // three times every 30 seconds.
 // Without an RTC or light sensor, the Uno cannot know actual night; the finder
@@ -32,12 +33,11 @@ const uint8_t PIN_FINDER     = A4;  // single finder LED output
 const uint8_t PIN_K3         = 11;  // K3 back/decrease
 const uint8_t PIN_K4         = 12;  // K4 next/increase
 const uint8_t PIN_K5         = 13;  // K5 OK/save
-const uint8_t PIN_CANCEL     = A3;  // K6 cancel
 const uint8_t PIN_SOIL1      = A0;
 const uint8_t PIN_BUZZER     = A1;  // active buzzer or piezo
 const uint8_t PIN_AIR        = A2;
 const uint8_t PIN_ON         = 10;  // K1; moved off D0 for ESP8266 serial
-const uint8_t PIN_OFF        = A5;  // K2; moved off D1 for ESP8266 serial
+const uint8_t PIN_OFF        = A5;  // K2; unused, retained as spare input
 
 const bool FINDER_ENABLED = true;
 
@@ -132,7 +132,6 @@ uint8_t buttonMask() {
   if (digitalRead(PIN_K3) == LOW) m |= 1 << 2;
   if (digitalRead(PIN_K4) == LOW) m |= 1 << 3;
   if (digitalRead(PIN_K5) == LOW) m |= 1 << 4;
-  if (digitalRead(PIN_CANCEL) == LOW) m |= 1 << 5;
   return m;
 }
 
@@ -327,20 +326,22 @@ void finderTick() {
 // ---------- User interface ----------
 void handleButtons() {
   static unsigned long lastRead = 0;
+  static unsigned long k5DownAt = 0;
+  static bool k5LongHandled = false;
   unsigned long now = millis();
   if (now - lastRead < BUTTON_INTERVAL_MS) return;
   lastRead = now;
 
   uint8_t buttons = buttonMask();
   if (newPress(buttons, 0)) {
-    poweredOn = true;
-    uiMode = UI_RUN;
-  }
-  if (newPress(buttons, 1)) {
-    poweredOn = false;
-    uiMode = UI_OFF;
-    digitalWrite(PIN_PUMP, LOW);
-    digitalWrite(PIN_FINDER, LOW);
+    poweredOn = !poweredOn;
+    if (poweredOn) {
+      uiMode = UI_RUN;
+    } else {
+      uiMode = UI_OFF;
+      digitalWrite(PIN_PUMP, LOW);
+      digitalWrite(PIN_FINDER, LOW);
+    }
   }
   if (newPress(buttons, 2)) {
     if (uiMode == UI_RUN) {
@@ -362,19 +363,26 @@ void handleButtons() {
       uiMode = UI_RUN;
     }
   }
-  if (newPress(buttons, 4)) {
+  bool k5Down = buttons & (1 << 4);
+  bool k5WasDown = oldButtons & (1 << 4);
+  if (k5Down && !k5WasDown) {
+    k5DownAt = now;
+    k5LongHandled = false;
+  }
+  if (k5Down && !k5LongHandled && now - k5DownAt >= 900UL) {
+    if (uiMode == UI_CHOOSE_CROP || uiMode == UI_CHOOSE_HEIGHT || uiMode == UI_SAVED) {
+      loadSettings();
+      uiMode = UI_RUN;
+    }
+    k5LongHandled = true;
+  }
+  if (!k5Down && k5WasDown && !k5LongHandled) {
     if (uiMode == UI_CHOOSE_CROP) {
       uiMode = UI_CHOOSE_HEIGHT;
     } else if (uiMode == UI_CHOOSE_HEIGHT) {
       calibrateUltrasound();
       saveSettings();
       uiMode = UI_SAVED;
-    }
-  }
-  if (newPress(buttons, 5)) {
-    if (uiMode == UI_CHOOSE_CROP || uiMode == UI_CHOOSE_HEIGHT || uiMode == UI_SAVED) {
-      loadSettings();
-      uiMode = UI_RUN;
     }
   }
   oldButtons = buttons;
@@ -464,7 +472,6 @@ void setup() {
   pinMode(PIN_K3, INPUT_PULLUP);
   pinMode(PIN_K4, INPUT_PULLUP);
   pinMode(PIN_K5, INPUT_PULLUP);
-  pinMode(PIN_CANCEL, INPUT_PULLUP);
   pinMode(PIN_FINDER, OUTPUT);
   pinMode(PIN_PIR, INPUT);
   pinMode(PIN_SCAN_TRIG, OUTPUT); pinMode(PIN_SCAN_ECHO, INPUT);

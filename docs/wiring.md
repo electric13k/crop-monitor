@@ -41,18 +41,18 @@ Every GND listed below must eventually connect to the same LM2596 OUT− rail.
 | D7 | Lower fixed HC-SR04 ECHO | Plant/soil reference echo |
 | D8 | Relay IN | Automatic pump control |
 | D9 | SG90 yellow/orange signal | Moves the plant-height HC-SR04 |
-| D10 | K1 button output | ON |
+| D10 | K1 button output | ON/OFF toggle |
 | D11 | K3 button output | BACK / DECREASE |
 | D12 | K4 button output | NEXT / INCREASE |
 | D13 | K5 button output | OK / SAVE |
 | A0 | Soil module A0 | The one soil-moisture sensor |
 | A1 | Buzzer + | Short detection/error beeps; do not connect a second soil sensor |
 | A2 | MQ-135 A0 | The one air-quality sensor |
-| A3 | K6 button output | CANCEL |
+| A3 | unused | — |
 | A4 | Finder LED through suitable resistor | Periodic finder flashes |
-| A5 | K2 button output | OFF |
+| A5 | unused K2 output | — |
 
-The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K7 and K8 remain unused. There is no manual watering input.
+The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K2, K6, K7, and K8 remain unused. There is no manual watering input.
 
 ## 3. DHT11
 
@@ -122,18 +122,17 @@ Button board power and signals:
 ```text
 button-board VCC -> shared regulated 5 V rail
 button-board GND -> common GND rail
-K1 -> Uno D10  (ON)
-K2 -> Uno A5   (OFF)
+K1 -> Uno D10  (ON/OFF toggle)
+K2 -> Uno A5   (unused)
 K3 -> Uno D11  (BACK / DECREASE)
 K4 -> Uno D12  (NEXT / INCREASE)
-K5 -> Uno D13  (OK / SAVE)
-K6 -> Uno A3   (CANCEL)
-K7, K8 -> leave disconnected
+K5 -> Uno D13  (short press OK / SAVE; long press CANCEL)
+K6, K7, K8 -> leave disconnected
 ```
 
 The button board is powered from 5 V, but its button outputs only go to the Uno input pins. Do not connect its 5 V VCC or any 5 V signal to an ESP8266 GPIO. The Uno inputs use `INPUT_PULLUP`, so pressing a button connects the corresponding input to GND and reads LOW.
 
-In run mode, press K3 or K4 to enter crop editing. In crop editing, K3 goes backward and K4 goes forward through the stored crops. K5 moves to height editing; K3 decreases the target height by 5 cm and K4 increases it by 5 cm. K5 calibrates and saves. K6 cancels editing and restores the last saved settings. K7 and K8 are not connected.
+K1 toggles the Uno between ON and OFF. In run mode, press K3 or K4 to enter crop editing. In crop editing, K3 goes backward and K4 goes forward through the stored crops. K5 short-press moves to height editing; K3 decreases the target height by 5 cm and K4 increases it by 5 cm. K5 short-press calibrates and saves. Hold K5 for at least 0.9 seconds while editing to cancel and restore the last saved settings. K2 and K6–K8 are not connected.
 
 ## 8. Relay and pump
 

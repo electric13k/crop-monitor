@@ -42,16 +42,16 @@ Use a 5 V converter/supply rated for at least 3 A; 5 A is preferable because a p
 | D6/D7 | Lower fixed plant-distance HC-SR04 TRIG/ECHO |
 | D8 | Relay IN for pump |
 | D9 | SG90 yellow signal |
-| D10 | K1 ON |
+| D10 | K1 ON/OFF toggle |
 | D11 | K3 BACK / DECREASE |
 | D12 | K4 NEXT / INCREASE |
 | D13 | K5 OK / SAVE |
 | A0 | Single soil module A0 |
 | A1 | Buzzer + |
 | A2 | MQ-135 module A0 |
-| A3 | K6 CANCEL |
+| A3 | Unused |
 | A4 | Finder LED |
-| A5 | K2 OFF |
+| A5 | Unused K2 |
 
 The Uno uses 5 V logic. The ESP8266 uses 3.3 V logic.
 
@@ -87,15 +87,14 @@ The moving ultrasonic sensor measures plant height. The lower fixed sensor measu
 The 8-key board is used as six direct inputs. Connect its VCC to the shared regulated 5 V rail and GND to common GND:
 
 ```text
-K1 -> Uno D10  ON
-K2 -> Uno A5   OFF
+K1 -> Uno D10  ON/OFF toggle
+K2 -> Uno A5   unused
 K3 -> Uno D11  BACK / DECREASE
 K4 -> Uno D12  NEXT / INCREASE
-K5 -> Uno D13  OK / SAVE
-K6 -> Uno A3   CANCEL
+K5 -> Uno D13  short press OK / SAVE; long press CANCEL
 ```
 
-Leave K7–K8 disconnected. Inputs use `INPUT_PULLUP`, so a pressed key is LOW. K3/K4 browse or adjust, K5 confirms/saves, and K6 cancels. There is no potentiometer and no manual-water button.
+Leave K2 and K6–K8 disconnected. Inputs use `INPUT_PULLUP`, so a pressed key is LOW. K1 toggles power; K3/K4 browse or adjust; K5 short-press confirms/saves and long-press cancels. There is no potentiometer and no manual-water button.
 
 ## Relay and pump
 
