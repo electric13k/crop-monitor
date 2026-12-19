@@ -12,6 +12,7 @@ The referenced [Smart Crop Monitoring System](https://github.com/Abhishek-A2077/
 - `web/` — HeroUI v3 React dashboard source.
 - `functions/api/` — Cloudflare Pages Functions and KV API.
 - `docs/wiring.html` — phone-friendly visual wiring diagram.
+- `docs/breadboard.html` — dedicated Tinkercad-style top-down breadboard layout.
 - `docs/wiring.md` — detailed text wiring reference.
 
 ## Power: four AA batteries

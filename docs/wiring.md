@@ -1,6 +1,6 @@
 # Crop Monitor Wiring — detailed text reference
 
-This is the authoritative text wiring reference. The visual diagram is at [`wiring.html`](./wiring.html).
+This is the authoritative text wiring reference. The exact overview is at [`wiring.html`](./wiring.html), and the dedicated top-down breadboard layout is at [`breadboard.html`](./breadboard.html).
 
 ## 1. Power system
 

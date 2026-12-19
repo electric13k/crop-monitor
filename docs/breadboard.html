@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crop Monitor — Tinkercad-Style Breadboard Wiring</title>
+<style>
+:root{color-scheme:dark;--bg:#0a0f12;--panel:#111a1e;--line:#31434a;--text:#eaf4f5;--muted:#9db0b5;--green:#94e06c;--red:#ff6868;--orange:#ffc15e;--blue:#5dc5ff;--purple:#c59cff;--gray:#b6c1c4}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(circle at 50% 0,#152329,#080c0e 70%);color:var(--text);font:14px/1.45 system-ui,Segoe UI,sans-serif}main{max-width:1500px;margin:auto;padding:22px}h1{margin:0;color:var(--green);font-size:clamp(1.5rem,3vw,2.3rem)}h2{color:var(--green);font-size:1rem;margin:0 0 8px}.intro{color:var(--muted);max-width:980px}.toolbar,.legend,.notes{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}.chip{border:1px solid var(--line);border-radius:999px;padding:6px 11px;background:#101a1e}.chip b{color:var(--orange)}button{cursor:pointer;border:1px solid #49616a;background:#18262b;color:var(--text);border-radius:8px;padding:8px 12px}button:hover{background:#24383f}.frame{overflow:auto;background:#0d1518;border:1px solid #334950;border-radius:16px;padding:12px;box-shadow:0 16px 45px #0008}.board{min-width:1280px;width:100%;height:auto;display:block}.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:14px}.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px}.card code{white-space:pre-wrap;color:#dcebee}.warning{color:#ffd275}.ok{color:#baff9b}.small{font-size:12px;color:var(--muted)}
+/* SVG styling */
+.wire{fill:none;stroke-linecap:round;stroke-linejoin:round;stroke-width:4;opacity:.92}.wire.power{stroke:var(--orange)}.wire.gnd{stroke:var(--gray);stroke-dasharray:8 6}.wire.signal{stroke:var(--blue)}.wire.serial{stroke:var(--purple)}.wire.load{stroke:var(--red);stroke-width:5}.part{stroke-width:2}.uno{fill:#18351f;stroke:#9bdf70}.esp{fill:#152f42;stroke:#62c5ff}.module{fill:#342b1b;stroke:#ffc35d}.sensor{fill:#1d2b34;stroke:#8dd8ff}.motor{fill:#3a2023;stroke:#ff7777}.rail5{fill:#3b2818;stroke:#ffc15e}.rail0{fill:#202b30;stroke:#b6c1c4}.bread{fill:#d7cbb1;stroke:#887d69;stroke-width:3}.trench{fill:#b9ad96}.hole{fill:#55564f}.hole.hot{fill:#e1a64c}.hole.gnd{fill:#737b7e}.txt{fill:#e9f2e4;font-size:14px}.title{fill:#f8fff2;font-weight:800;font-size:18px}.tiny{fill:#b6c4c7;font-size:11px}.pin{fill:#ffdc78;font-size:11px;font-weight:700}.tag{fill:#0b1214;stroke:#49616a;stroke-width:1}
+</style>
+</head>
+<body>
+<main>
+<h1>Crop Monitor — Tinkercad-style breadboard wiring</h1>
+<p class="intro">This is the physical breadboard layout for the Arduino Uno + NodeMCU ESP8266 build. It is a wiring reference, not an electrical simulator. Orange is the regulated 5 V rail, grey is common ground, blue is signal, purple is serial, and red is the relay-switched pump load.</p>
+<div class="toolbar"><button id="zoomIn">Zoom +</button><button id="zoomOut">Zoom −</button><button id="reset">Reset view</button><span class="chip"><b>Power first:</b> adjust LM2596 OUT to exactly 5.0 V</span></div>
+<div class="frame" id="viewport">
+<svg id="diagram" class="board" viewBox="0 0 1500 1010" role="img" aria-label="Top-down Tinkercad-style crop monitor breadboard wiring diagram">
+<defs>
+ <pattern id="holes5" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="3.3" class="hole hot"/></pattern>
+ <pattern id="holes0" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="9" cy="9" r="3.3" class="hole gnd"/></pattern>
+ <marker id="arrowBlue" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9z" fill="#5dc5ff"/></marker>
+ <marker id="arrowOrange" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9z" fill="#ffc15e"/></marker>
+ <marker id="arrowRed" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0 0L9 4.5L0 9z" fill="#ff6868"/></marker>
+</defs>
+<!-- background and title -->
+<rect width="1500" height="1010" rx="20" fill="#0c1417"/>
+<text x="36" y="42" class="title">TOP-DOWN BREADBOARD VIEW</text>
+<text x="36" y="66" class="tiny">The two 2-cell holders are off-board. Their series output goes to LM2596 IN; only LM2596 OUT+ and OUT− enter the breadboard.</text>
+<!-- power entry -->
+<g aria-label="LM2596 power entry"><rect x="36" y="92" width="260" height="108" rx="12" class="part module"/><text x="56" y="122" class="title">LM2596 output</text><text x="56" y="150" class="txt">OUT+ = adjusted 5.0 V</text><text x="56" y="174" class="txt">OUT− = common GND</text></g>
+<!-- rails -->
+<g aria-label="breadboard power rails"><rect x="330" y="92" width="1134" height="40" rx="8" class="part rail5"/><text x="350" y="118" class="txt">RED RAIL — +5 V</text><rect x="330" y="143" width="1134" height="40" rx="8" class="part rail0"/><text x="350" y="169" class="txt">BLUE/BLACK RAIL — COMMON GND</text><path d="M296 128H330" class="wire power" marker-end="url(#arrowOrange)"/><path d="M296 176H330" class="wire gnd"/></g>
+<!-- main breadboard -->
+<g aria-label="main solderless breadboard"><rect x="330" y="225" width="1134" height="420" rx="16" class="bread"/><rect x="348" y="246" width="1098" height="176" fill="url(#holes5)"/><rect x="348" y="458" width="1098" height="166" fill="url(#holes0)"/><rect x="348" y="438" width="1098" height="18" class="trench"/><text x="365" y="270" class="tiny">+ bus / sensor-control side</text><text x="365" y="480" class="tiny">− bus / ground return side</text><text x="890" y="448" class="tiny">center trench</text>
+<!-- rail jumpers -->
+<path d="M470 132V225" class="wire power"/><path d="M540 183V225" class="wire gnd"/><path d="M1080 132V225" class="wire power"/><path d="M1150 183V225" class="wire gnd"/><text x="1190" y="215" class="tiny">If your rail is split, bridge both halves.</text></g>
+<!-- Uno -->
+<g aria-label="Arduino Uno"><rect x="42" y="270" width="250" height="260" rx="14" class="part uno"/><text x="64" y="306" class="title">Arduino Uno</text><text x="64" y="337" class="txt">5V → red rail</text><text x="64" y="361" class="txt">GND → blue rail</text><text x="64" y="393" class="pin">D0/D1 → serial</text><text x="64" y="416" class="pin">D8 → relay IN</text><text x="64" y="439" class="pin">D9 → servo signal</text><text x="64" y="462" class="pin">D10/D11/D12/D13 → buttons</text><text x="64" y="485" class="pin">A0 soil · A1 buzzer · A2 MQ-135</text><text x="64" y="508" class="pin">A4 finder LED</text><path d="M292 337C320 337 318 115 330 115" class="wire power" marker-end="url(#arrowOrange)"/><path d="M292 361C318 361 320 163 330 163" class="wire gnd"/></g>
+<!-- ESP -->
+<g aria-label="NodeMCU ESP8266"><rect x="42" y="570" width="250" height="220" rx="14" class="part esp"/><text x="64" y="606" class="title">NodeMCU ESP8266</text><text x="64" y="638" class="txt">VIN/VU → red rail</text><text x="64" y="662" class="txt">GND → blue rail</text><text x="64" y="694" class="pin">RX ← Uno TX divider</text><text x="64" y="718" class="pin">TX → Uno RX</text><text x="64" y="742" class="pin">D1/D2 → TM1637 CLK/DIO</text><text x="64" y="766" class="pin">3V3 → TM1637 VCC</text><path d="M292 638C314 638 320 115 330 115" class="wire power" marker-end="url(#arrowOrange)"/><path d="M292 662C314 662 320 163 330 163" class="wire gnd"/></g>
+<!-- installed modules on breadboard -->
+<g aria-label="sensor and button modules"><rect x="470" y="285" width="250" height="112" rx="10" class="part sensor"/><text x="490" y="314" class="title">Sensors / buttons</text><text x="490" y="340" class="tiny">DHT11 → D2 · PIR → D3</text><text x="490" y="360" class="tiny">soil A0 → Uno A0</text><text x="490" y="380" class="tiny">MQ-135 A0 → Uno A2</text><rect x="760" y="285" width="250" height="112" rx="10" class="part module"/><text x="780" y="314" class="title">8-key button board</text><text x="780" y="340" class="tiny">VCC → +5 V · GND → GND</text><text x="780" y="360" class="tiny">K1 D10 toggle · K3 D11</text><text x="780" y="380" class="tiny">K4 D12 · K5 D13</text><path d="M470 300H360V115" class="wire power"/><path d="M470 385H360V163" class="wire gnd"/><path d="M760 300H700V115" class="wire power"/><path d="M760 385H700V163" class="wire gnd"/></g>
+<!-- servo and relay -->
+<g aria-label="relay and servo load branch"><rect x="1060" y="285" width="260" height="112" rx="10" class="part module"/><text x="1080" y="314" class="title">5 V relay module</text><text x="1080" y="340" class="tiny">VCC → +5 V · GND → GND</text><text x="1080" y="360" class="tiny">IN ← Uno D8</text><text x="1080" y="380" class="tiny">COM → +5 V · NO → pump +</text><rect x="1060" y="480" width="260" height="112" rx="10" class="part motor"/><text x="1080" y="509" class="title">SG90 + pump branch</text><text x="1080" y="535" class="tiny">servo red → +5 V</text><text x="1080" y="555" class="tiny">servo brown/black → GND</text><text x="1080" y="575" class="tiny">servo yellow → Uno D9</text><path d="M1060 300H1010V115" class="wire power"/><path d="M1060 385H1010V163" class="wire gnd"/><path d="M1190 397V480" class="wire load" marker-end="url(#arrowRed)"/><text x="1210" y="444" class="tiny">switched 5 V</text></g>
+<!-- explicit serial divider and display -->
+<g aria-label="serial divider and display"><rect x="470" y="505" width="500" height="105" rx="10" class="part esp"/><text x="490" y="534" class="title">Serial + display connections</text><text x="490" y="560" class="tiny">Uno D0/TX → 1 kΩ → ESP RX; ESP RX → 2 kΩ → GND</text><text x="490" y="580" class="tiny">ESP TX → Uno D1/RX · all grounds common</text><text x="490" y="600" class="tiny">TM1637: CLK → ESP D1, DIO → ESP D2, VCC → ESP 3V3</text></g>
+<!-- wiring callouts -->
+<g><rect x="42" y="835" width="1410" height="110" rx="12" fill="#111d20" stroke="#38505a"/><text x="64" y="867" class="title">Build order</text><text x="64" y="894" class="txt">1. Wire battery holders in series → LM2596 IN.  2. Adjust OUT to 5.0 V with a multimeter.  3. Connect OUT+ and OUT− to the rails.</text><text x="64" y="920" class="txt">4. Add Uno/ESP power.  5. Add sensors and buttons.  6. Add servo/relay/pump load branch last. Never connect the pump to a GPIO.</text></g>
+</svg>
+</div>
+<div class="legend"><span class="chip"><b style="color:var(--orange)">Orange</b> = regulated +5 V</span><span class="chip"><b style="color:var(--gray)">Dashed grey</b> = common GND</span><span class="chip"><b style="color:var(--blue)">Blue</b> = signal</span><span class="chip"><b style="color:var(--purple)">Purple</b> = serial/logic</span><span class="chip"><b style="color:var(--red)">Red</b> = pump load</span></div>
+<div class="cols"><section class="card"><h2>Important rail detail</h2><code>LM2596 OUT+ → breadboard red rail → Uno 5V and ESP VIN/VU
+LM2596 OUT− → breadboard blue/black rail → every GND
+If your breadboard rails are split, add jumpers across the breaks.</code></section><section class="card"><h2>Do not do this</h2><code>Do not put the 6 V battery pack directly on the breadboard.
+Do not put 5 V into ESP8266 3V3.
+Do not power the pump from Uno D8.
+Use relay COM + NO; leave NC disconnected.</code></section></div>
+<script>
+const svg=document.getElementById('diagram');let scale=1;function apply(){svg.style.transform=`scale(${scale})`;svg.style.transformOrigin='top left';svg.parentElement.style.minHeight=(1010*scale+20)+'px'}
+document.getElementById('zoomIn').onclick=()=>{scale=Math.min(1.6,scale+.1);apply()};document.getElementById('zoomOut').onclick=()=>{scale=Math.max(.7,scale-.1);apply()};document.getElementById('reset').onclick=()=>{scale=1;apply()};
+</script>
+</main>
+</body>
+</html>
