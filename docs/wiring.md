@@ -202,7 +202,7 @@ Connect an active buzzer module or piezo buzzer with its positive lead to Uno A1
 
 The TM1637 display is driven by the ESP8266 and rotates every 2.5 seconds. The four-digit format uses a short label plus a value: `t25C` temperature in °C, `H060` humidity %, `S045` soil %, `h030` crop height in cm, `d012` lower-sensor crop distance in cm, `t650` tank estimate in mL, and `E016` alert mask. Values over two digits use all three numeric positions, so the unit letter is omitted but the page label identifies the unit.
 
-While the Uno is in crop or height edit mode, the display shows `E##C` for crop editing or `E##h` for height editing and blinks. After K5 saves the setting, the display becomes solid; the next rotation returns to the normal telemetry pages. K6 cancels and restores the last saved values. The display cannot show full words or arbitrary unit text because a TM1637 has only four seven-segment digits, so compact labels are used.
+While the Uno is in crop or height edit mode, the display shows `E##C` for crop editing or `E##h` for height editing and blinks. After a short K5 press saves the setting, the display becomes solid; the next rotation returns to the normal telemetry pages. A long K5 press cancels and restores the last saved values. The display cannot show full words or arbitrary unit text because a TM1637 has only four seven-segment digits, so compact labels are used.
 
 ## 11. Final data path
 
