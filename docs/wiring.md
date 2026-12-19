@@ -42,17 +42,17 @@ Every GND listed below must eventually connect to the same LM2596 OUT− rail.
 | D8 | Relay IN | Automatic pump control |
 | D9 | SG90 yellow/orange signal | Moves the plant-height HC-SR04 |
 | D10 | K1 button output | ON |
-| D11 | K3 button output | Crop/calibration |
-| D12 | K4 button output | OK |
-| D13 | K5 button output | CANCEL |
+| D11 | K3 button output | BACK / DECREASE |
+| D12 | K4 button output | NEXT / INCREASE |
+| D13 | K5 button output | OK / SAVE |
 | A0 | Soil module A0 | The one soil-moisture sensor |
 | A1 | Buzzer + | Short detection/error beeps; do not connect a second soil sensor |
 | A2 | MQ-135 A0 | The one air-quality sensor |
-| A3 | Potentiometer wiper | Crop selection and target-height setting |
+| A3 | K6 button output | CANCEL |
 | A4 | Finder LED through suitable resistor | Periodic finder flashes |
 | A5 | K2 button output | OFF |
 
-The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K6, K7, and K8 remain unused. There is no manual watering input.
+The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K7 and K8 remain unused. There is no manual watering input.
 
 ## 3. DHT11
 
@@ -115,32 +115,25 @@ lower HC-SR04 ECHO -> Uno D7
 
 There is no ultrasonic sensor on top. The moving sensor scans the plant top; the lower fixed sensor supplies the reference distance used for height calibration.
 
-## 7. Potentiometer and button board
+## 7. Button board — no potentiometer
 
-Potentiometer:
-
-```text
-outer pin 1 -> 5 V
-outer pin 2 -> common GND
-middle/wiper -> Uno A3
-```
-
-Button board:
+Button board power and signals:
 
 ```text
 button-board VCC -> shared regulated 5 V rail
 button-board GND -> common GND rail
 K1 -> Uno D10  (ON)
 K2 -> Uno A5   (OFF)
-K3 -> Uno D11  (crop selection + calibration)
-K4 -> Uno D12  (OK)
-K5 -> Uno D13  (CANCEL)
-K6, K7, K8 -> leave disconnected
+K3 -> Uno D11  (BACK / DECREASE)
+K4 -> Uno D12  (NEXT / INCREASE)
+K5 -> Uno D13  (OK / SAVE)
+K6 -> Uno A3   (CANCEL)
+K7, K8 -> leave disconnected
 ```
 
 The button board is powered from 5 V, but its button outputs only go to the Uno input pins. Do not connect its 5 V VCC or any 5 V signal to an ESP8266 GPIO. The Uno inputs use `INPUT_PULLUP`, so pressing a button connects the corresponding input to GND and reads LOW.
 
-K3 is multipurpose. In run mode, press K3 to select a crop with the potentiometer, press K3 again to set target plant height with the same potentiometer, then press K4 to save and calibrate the ultrasonic sensors. K6–K8 are not connected in this current ESP8266/Uno pin allocation.
+In run mode, press K3 or K4 to enter crop editing. In crop editing, K3 goes backward and K4 goes forward through the stored crops. K5 moves to height editing; K3 decreases the target height by 5 cm and K4 increases it by 5 cm. K5 calibrates and saves. K6 cancels editing and restores the last saved settings. K7 and K8 are not connected.
 
 ## 8. Relay and pump
 
@@ -210,7 +203,7 @@ Connect an active buzzer module or piezo buzzer with its positive lead to Uno A1
 
 The TM1637 display is driven by the ESP8266 and rotates every 2.5 seconds. The four-digit format uses a short label plus a value: `t25C` temperature in °C, `H060` humidity %, `S045` soil %, `h030` crop height in cm, `d012` lower-sensor crop distance in cm, `t650` tank estimate in mL, and `E016` alert mask. Values over two digits use all three numeric positions, so the unit letter is omitted but the page label identifies the unit.
 
-While the Uno is in crop or height edit mode, the display shows `E##C` for crop-sector editing or `E##h` for height editing and blinks. After K4 saves the setting, the display becomes solid; the next rotation returns to the normal telemetry pages. The display cannot show full words or arbitrary unit text because a TM1637 has only four seven-segment digits, so compact labels are used.
+While the Uno is in crop or height edit mode, the display shows `E##C` for crop editing or `E##h` for height editing and blinks. After K5 saves the setting, the display becomes solid; the next rotation returns to the normal telemetry pages. K6 cancels and restores the last saved values. The display cannot show full words or arbitrary unit text because a TM1637 has only four seven-segment digits, so compact labels are used.
 
 ## 11. Final data path
 

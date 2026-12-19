@@ -1,11 +1,9 @@
 // Offline crop monitor for Arduino Uno - no extra ICs required.
 //
-// The 8-key board is used as five direct buttons. K6, K7, and K8 remain unused.
-// K3 combines crop selection and calibration:
-//   press K3 -> choose crop with the potentiometer -> press K3 again
-//   -> choose plant height with the same potentiometer -> press K4 to save.
+// The button board is used without a potentiometer. K3/K4 browse or adjust,
+// K5 confirms/saves, and K6 cancels. K7 and K8 remain unused.
 //
-// K1 ON, K2 OFF, K3 CROP/CALIBRATE, K4 OK, K5 CANCEL.
+// K1 ON, K2 OFF, K3 BACK/DECREASE, K4 NEXT/INCREASE, K5 OK/SAVE, K6 CANCEL.
 // A buzzer uses the previously unused A1 pin. One finder LED remains and flashes
 // three times every 30 seconds.
 // Without an RTC or light sensor, the Uno cannot know actual night; the finder
@@ -30,15 +28,14 @@ const uint8_t PIN_FRONT_TRIG = 6;   // fixed lower HC-SR04: plant/soil distance
 const uint8_t PIN_FRONT_ECHO = 7;
 const uint8_t PIN_PUMP       = 8;   // pump MOSFET/relay, HIGH = on
 const uint8_t PIN_SERVO      = 9;   // SG90 yellow signal
-const uint8_t PIN_UNUSED     = 10;  // spare; no manual watering
 const uint8_t PIN_FINDER     = A4;  // single finder LED output
-const uint8_t PIN_K3         = 11;  // K3 crop/calibration
-const uint8_t PIN_K4         = 12;  // K4 OK
-const uint8_t PIN_K5         = 13;  // K5 CANCEL
+const uint8_t PIN_K3         = 11;  // K3 back/decrease
+const uint8_t PIN_K4         = 12;  // K4 next/increase
+const uint8_t PIN_K5         = 13;  // K5 OK/save
+const uint8_t PIN_CANCEL     = A3;  // K6 cancel
 const uint8_t PIN_SOIL1      = A0;
 const uint8_t PIN_BUZZER     = A1;  // active buzzer or piezo
 const uint8_t PIN_AIR        = A2;
-const uint8_t PIN_POT        = A3;  // 10 kOhm potentiometer wiper
 const uint8_t PIN_ON         = 10;  // K1; moved off D0 for ESP8266 serial
 const uint8_t PIN_OFF        = A5;  // K2; moved off D1 for ESP8266 serial
 
@@ -58,7 +55,7 @@ const unsigned long REPORT_INTERVAL_MS = 10000UL;
 const unsigned long BUTTON_INTERVAL_MS = 30UL;
 const unsigned long FINDER_PERIOD_MS = 30000UL;
 
-// ---------- Crop presets; one potentiometer sector is one crop ----------
+// ---------- Crop presets; selected with K3/K4 ----------
 struct CropPreset {
   const char *name;
   uint8_t soilMin;
@@ -135,19 +132,12 @@ uint8_t buttonMask() {
   if (digitalRead(PIN_K3) == LOW) m |= 1 << 2;
   if (digitalRead(PIN_K4) == LOW) m |= 1 << 3;
   if (digitalRead(PIN_K5) == LOW) m |= 1 << 4;
+  if (digitalRead(PIN_CANCEL) == LOW) m |= 1 << 5;
   return m;
 }
 
 bool newPress(uint8_t mask, uint8_t bit) {
   return (mask & (1 << bit)) && !(oldButtons & (1 << bit));
-}
-
-uint8_t potCrop() {
-  return (uint8_t)constrain((long)analogRead(PIN_POT) * CROP_COUNT / 1024L, 0, CROP_COUNT - 1);
-}
-
-uint16_t potHeightCm() {
-  return (uint16_t)map(analogRead(PIN_POT), 0, 1023, 10, 150);
 }
 
 void loadSettings() {
@@ -356,28 +346,37 @@ void handleButtons() {
     if (uiMode == UI_RUN) {
       uiMode = UI_CHOOSE_CROP;
     } else if (uiMode == UI_CHOOSE_CROP) {
-      settings.crop = potCrop();
-      uiMode = UI_CHOOSE_HEIGHT;
+      settings.crop = settings.crop == 0 ? CROP_COUNT - 1 : settings.crop - 1;
+    } else if (uiMode == UI_CHOOSE_HEIGHT) {
+      settings.targetHeightCm = max(10, (int)settings.targetHeightCm - 5);
     }
   }
   if (newPress(buttons, 3)) {
-    if (uiMode == UI_CHOOSE_HEIGHT) {
-      settings.targetHeightCm = potHeightCm();
-      calibrateUltrasound();
-      saveSettings();
-      uiMode = UI_SAVED;
+    if (uiMode == UI_RUN) {
+      uiMode = UI_CHOOSE_CROP;
+    } else if (uiMode == UI_CHOOSE_CROP) {
+      settings.crop = (settings.crop + 1) % CROP_COUNT;
+    } else if (uiMode == UI_CHOOSE_HEIGHT) {
+      settings.targetHeightCm = min(150, (int)settings.targetHeightCm + 5);
     } else if (uiMode == UI_SAVED) {
       uiMode = UI_RUN;
     }
   }
   if (newPress(buttons, 4)) {
+    if (uiMode == UI_CHOOSE_CROP) {
+      uiMode = UI_CHOOSE_HEIGHT;
+    } else if (uiMode == UI_CHOOSE_HEIGHT) {
+      calibrateUltrasound();
+      saveSettings();
+      uiMode = UI_SAVED;
+    }
+  }
+  if (newPress(buttons, 5)) {
     if (uiMode == UI_CHOOSE_CROP || uiMode == UI_CHOOSE_HEIGHT || uiMode == UI_SAVED) {
       loadSettings();
       uiMode = UI_RUN;
     }
   }
-  if (uiMode == UI_CHOOSE_CROP) settings.crop = potCrop();
-  if (uiMode == UI_CHOOSE_HEIGHT) settings.targetHeightCm = potHeightCm();
   oldButtons = buttons;
 }
 

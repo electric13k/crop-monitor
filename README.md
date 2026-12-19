@@ -16,11 +16,12 @@ The referenced [Smart Crop Monitoring System](https://github.com/Abhishek-A2077/
 
 ## Power: four AA batteries
 
-Use four AA batteries in series. Four alkaline cells provide about 6 V. Their capacity remains approximately 700 mAh in series; it does not become 2800 mAh.
+Use two separate 2-cell holders wired in series. Four alkaline cells provide about 6 V. Their capacity remains approximately 700 mAh in series; it does not become 2800 mAh.
 
 ```text
-4×AA holder + -> LM2596 IN+
-4×AA holder − -> LM2596 IN−
+Holder 1 − -> LM2596 IN−
+Holder 1 + -> Holder 2 −
+Holder 2 + -> LM2596 IN+
 LM2596 OUT+  -> shared regulated 5 V rail
 LM2596 OUT−  -> shared GND rail
 ```
@@ -42,13 +43,13 @@ Use a 5 V converter/supply rated for at least 3 A; 5 A is preferable because a p
 | D8 | Relay IN for pump |
 | D9 | SG90 yellow signal |
 | D10 | K1 ON |
-| D11 | K3 crop/calibration |
-| D12 | K4 OK |
-| D13 | K5 CANCEL |
+| D11 | K3 BACK / DECREASE |
+| D12 | K4 NEXT / INCREASE |
+| D13 | K5 OK / SAVE |
 | A0 | Single soil module A0 |
-| A1 | Unused |
+| A1 | Buzzer + |
 | A2 | MQ-135 module A0 |
-| A3 | Potentiometer wiper |
+| A3 | K6 CANCEL |
 | A4 | Finder LED |
 | A5 | K2 OFF |
 
@@ -77,24 +78,24 @@ Lower fixed HC-SR04:      TRIG→D6, ECHO→D7
 Single soil module: VCC→5V, GND→GND, A0→Uno A0, D0 unused
 MQ-135:             VCC→5V, GND→GND, A0→Uno A2, D0 unused
 
-Potentiometer: outer pins→5V/GND, wiper→A3
 ```
 
 The moving ultrasonic sensor measures plant height. The lower fixed sensor measures the plant/soil reference distance. There is no ultrasonic sensor on top.
 
 ## Buttons
 
-The 8-key board is used as five direct inputs. Connect its VCC to 5 V and GND to GND:
+The 8-key board is used as six direct inputs. Connect its VCC to the shared regulated 5 V rail and GND to common GND:
 
 ```text
 K1 -> Uno D10  ON
 K2 -> Uno A5   OFF
-K3 -> Uno D11  crop selection/calibration
-K4 -> Uno D12  OK
-K5 -> Uno D13  CANCEL
+K3 -> Uno D11  BACK / DECREASE
+K4 -> Uno D12  NEXT / INCREASE
+K5 -> Uno D13  OK / SAVE
+K6 -> Uno A3   CANCEL
 ```
 
-Leave K6–K8 disconnected. Inputs use `INPUT_PULLUP`, so a pressed key is LOW.
+Leave K7–K8 disconnected. Inputs use `INPUT_PULLUP`, so a pressed key is LOW. K3/K4 browse or adjust, K5 confirms/saves, and K6 cancels. There is no potentiometer and no manual-water button.
 
 ## Relay and pump
 
