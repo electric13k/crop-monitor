@@ -464,6 +464,7 @@ void setup() {
   pinMode(PIN_K3, INPUT_PULLUP);
   pinMode(PIN_K4, INPUT_PULLUP);
   pinMode(PIN_K5, INPUT_PULLUP);
+  pinMode(PIN_CANCEL, INPUT_PULLUP);
   pinMode(PIN_FINDER, OUTPUT);
   pinMode(PIN_PIR, INPUT);
   pinMode(PIN_SCAN_TRIG, OUTPUT); pinMode(PIN_SCAN_ECHO, INPUT);
