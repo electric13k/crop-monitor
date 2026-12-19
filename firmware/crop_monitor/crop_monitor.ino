@@ -1,7 +1,9 @@
 // Offline crop monitor for Arduino Uno - no extra ICs required.
 //
-// The ESP32 owns the 8-key menu. The Uno receives crop, height, ON/OFF, and
-// calibration commands over D0/D1; no potentiometer is required.
+// The 8-key board is used as five direct buttons. K6, K7, and K8 remain unused.
+// K3 combines crop selection and calibration:
+//   press K3 -> choose crop with the potentiometer -> press K3 again
+//   -> choose plant height with the same potentiometer -> press K4 to save.
 //
 // K1 ON, K2 OFF, K3 CROP/CALIBRATE, K4 OK, K5 CANCEL.
 // A buzzer uses the previously unused A1 pin. One finder LED remains and flashes
@@ -36,9 +38,9 @@ const uint8_t PIN_K5         = 13;  // K5 CANCEL
 const uint8_t PIN_SOIL1      = A0;
 const uint8_t PIN_BUZZER     = A1;  // active buzzer or piezo
 const uint8_t PIN_AIR        = A2;
-const uint8_t PIN_POT        = A3;  // unused; potentiometer removed
-const uint8_t PIN_ON         = 10;  // legacy local input; ESP32 sends ON
-const uint8_t PIN_OFF        = A5;  // legacy local input; ESP32 sends OFF
+const uint8_t PIN_POT        = A3;  // 10 kOhm potentiometer wiper
+const uint8_t PIN_ON         = 10;  // K1; moved off D0 for ESP8266 serial
+const uint8_t PIN_OFF        = A5;  // K2; moved off D1 for ESP8266 serial
 
 const bool FINDER_ENABLED = true;
 
@@ -56,7 +58,7 @@ const unsigned long REPORT_INTERVAL_MS = 10000UL;
 const unsigned long BUTTON_INTERVAL_MS = 30UL;
 const unsigned long FINDER_PERIOD_MS = 30000UL;
 
-// ---------- Crop presets; ESP32 selects these by index ----------
+// ---------- Crop presets; one potentiometer sector is one crop ----------
 struct CropPreset {
   const char *name;
   uint8_t soilMin;
@@ -428,14 +430,14 @@ void applyRemoteConfig(char *line) {
     if (!equals) continue;
     *equals = 0;
     float value = atof(equals + 1);
-    if (!strcmp(token, "crop")) settings.crop = constrain((int)value, 0, CROP_COUNT - 1);
-    else if (!strcmp(token, "soilMin")) settings.customSoilMin = value;
+    if (!strcmp(token, "soilMin")) settings.customSoilMin = value;
     else if (!strcmp(token, "tMin")) settings.customTempMin = value;
     else if (!strcmp(token, "tMax")) settings.customTempMax = value;
     else if (!strcmp(token, "hMin")) settings.customHumMin = value;
     else if (!strcmp(token, "hMax")) settings.customHumMax = value;
     else if (!strcmp(token, "height")) settings.targetHeightCm = constrain((int)value, 10, 150);
   }
+  settings.crop = 0;
   saveSettings();
 }
 
@@ -447,9 +449,6 @@ void readRemoteCommands() {
     if (c == '\n' || c == '\r') {
       line[length] = 0;
       if (!strncmp(line, "CFG ", 4)) applyRemoteConfig(line);
-      else if (!strcmp(line, "ON")) { poweredOn = true; uiMode = UI_RUN; }
-      else if (!strcmp(line, "OFF")) { poweredOn = false; uiMode = UI_OFF; digitalWrite(PIN_PUMP, LOW); }
-      else if (!strcmp(line, "CALIBRATE")) { calibrateUltrasound(); saveSettings(); uiMode = UI_SAVED; }
       else if (!strcmp(line, "REFILL")) { tankMl = TANK_CAPACITY_ML; saveTank(); }
       length = 0;
     } else if (length < sizeof(line) - 1) {
@@ -459,7 +458,7 @@ void readRemoteCommands() {
 }
 
 void setup() {
-  // D0/D1 are reserved for hardware serial to the ESP32.
+  // D0/D1 are reserved for hardware serial to the ESP8266.
   Serial.begin(9600);
   pinMode(PIN_ON, INPUT_PULLUP);
   pinMode(PIN_OFF, INPUT_PULLUP);
