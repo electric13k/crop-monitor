@@ -42,17 +42,17 @@ Every GND listed below must eventually connect to the same LM2596 OUT− rail.
 | D8 | Relay IN | Automatic pump control |
 | D9 | SG90 yellow/orange signal | Moves the plant-height HC-SR04 |
 | D10 | K1 button output | ON/OFF toggle |
-| D11 | K3 button output | BACK / DECREASE |
-| D12 | K4 button output | NEXT / INCREASE |
-| D13 | K5 button output | OK / SAVE |
+| D11 | K2 button output | BACK / DECREASE |
+| D12 | K3 button output | NEXT / INCREASE |
+| D13 | K4 button output | OK / SAVE |
 | A0 | Soil module A0 | The one soil-moisture sensor |
 | A1 | Buzzer + | Short detection/error beeps; do not connect a second soil sensor |
 | A2 | MQ-135 A0 | The one air-quality sensor |
 | A3 | unused | — |
 | A4 | Finder LED through suitable resistor | 15 s ON / 5 s OFF finder cycle |
-| A5 | unused K2 output | — |
+| A5 | unused | — |
 
-The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K2, K6, K7, and K8 remain unused. There is no manual watering input.
+The button inputs use `INPUT_PULLUP`: a pressed button reads LOW. K5, K6, K7, and K8 remain unused. There is no manual watering input.
 
 ## 3. DHT11
 
@@ -123,16 +123,15 @@ Button board power and signals:
 button-board VCC -> shared regulated 5 V rail
 button-board GND -> common GND rail
 K1 -> Uno D10  (ON/OFF toggle)
-K2 -> Uno A5   (unused)
-K3 -> Uno D11  (BACK / DECREASE)
-K4 -> Uno D12  (NEXT / INCREASE)
-K5 -> Uno D13  (short press OK / SAVE; long press CANCEL)
-K6, K7, K8 -> leave disconnected
+K2 -> Uno D11  (BACK / DECREASE)
+K3 -> Uno D12  (NEXT / INCREASE)
+K4 -> Uno D13  (short press OK / SAVE; long press CANCEL)
+K5, K6, K7, K8 -> leave disconnected
 ```
 
 The button board is powered from 5 V, but its button outputs only go to the Uno input pins. Do not connect its 5 V VCC or any 5 V signal to an ESP8266 GPIO. The Uno inputs use `INPUT_PULLUP`, so pressing a button connects the corresponding input to GND and reads LOW.
 
-K1 toggles the Uno between ON and OFF. In run mode, press K3 or K4 to enter crop editing. In crop editing, K3 goes backward and K4 goes forward through the stored crops. K5 short-press moves to height editing; K3 decreases the target height by 5 cm and K4 increases it by 5 cm. K5 short-press calibrates and saves. Hold K5 for at least 0.9 seconds while editing to cancel and restore the last saved settings. K2 and K6–K8 are not connected.
+K1 toggles the Uno between ON and OFF. In run mode, press K2 or K3 to enter crop editing. In crop editing, K2 goes backward and K3 goes forward through the stored crops. K4 short-press moves to height editing; K2 decreases the target height by 5 cm and K3 increases it by 5 cm. K4 short-press calibrates and saves. Hold K4 for at least 0.9 seconds while editing to cancel and restore the last saved settings. K5–K8 are not connected.
 
 ## 8. Relay and pump
 
@@ -202,7 +201,7 @@ Connect an active buzzer module or piezo buzzer with its positive lead to Uno A1
 
 The TM1637 display is driven by the ESP8266 and rotates every 2.5 seconds. The four-digit format uses a short label plus a value: `t25C` temperature in °C, `H060` humidity %, `S045` soil %, `h030` crop height in cm, `d012` lower-sensor crop distance in cm, `t650` tank estimate in mL, and `E016` alert mask. Values over two digits use all three numeric positions, so the unit letter is omitted but the page label identifies the unit.
 
-While the Uno is in crop or height edit mode, the display shows `E##C` for crop editing or `E##h` for height editing and blinks. After a short K5 press saves the setting, the display becomes solid; the next rotation returns to the normal telemetry pages. A long K5 press cancels and restores the last saved values. The display cannot show full words or arbitrary unit text because a TM1637 has only four seven-segment digits, so compact labels are used.
+While the Uno is in crop or height edit mode, the display shows `E##C` for crop editing or `E##h` for height editing and blinks. After a short K4 press saves the setting, the display becomes solid; the next rotation returns to the normal telemetry pages. A long K4 press cancels and restores the last saved values. The display cannot show full words or arbitrary unit text because a TM1637 has only four seven-segment digits, so compact labels are used.
 
 ## 11. Final data path
 
@@ -238,6 +237,6 @@ heightCm = max(0, rowDistanceCm - topDistanceCm)
 
 ### Compact display during calibration
 
-The phone shows the full instructions and decimal measurements. The TM1637 only flashes compact values such as `C 1` for the current crop slot, `d###` for row/side distance or servo angle, `h###` for top distance/height, and `E###` for a calibration error. Normal telemetry resumes after calibration. Local K3/K4 and K5 remain a fallback for the older simple offline crop/height editor; the phone workflow is the primary multi-crop interface.
+The phone shows the full instructions and decimal measurements. The TM1637 only flashes compact values such as `C 1` for the current crop slot, `d###` for row/side distance or servo angle, `h###` for top distance/height, and `E###` for a calibration error. Normal telemetry resumes after calibration. Local K2/K3 and K4 remain a fallback for the older simple offline crop/height editor; the phone workflow is the primary multi-crop interface.
 
 The dashboard writes actions such as `CAL START`, `CAL ROW`, `CAL MOVE ±5`, `CAL SIDE`, `CAL TOP`, `CAL SAVE`, and `CAL CANCEL` into the unauthenticated device config endpoint requested for this project. The Uno is still the safety controller: watering remains automatic and continues from its last saved settings if Wi-Fi is unavailable.

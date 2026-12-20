@@ -1,10 +1,9 @@
 // Offline crop monitor for Arduino Uno - no extra ICs required.
 //
-// The button board is used without a potentiometer. K3/K4 browse or adjust,
-// and K5 is short-press OK/SAVE or long-press CANCEL. K2, K6, K7, and K8
-// remain unused.
+// The button board is used without a potentiometer. K2/K3 browse or adjust,
+// and K4 is short-press OK/SAVE or long-press CANCEL. K5-K8 remain unused.
 //
-// K1 toggles ON/OFF. K3 BACK/DECREASE, K4 NEXT/INCREASE, K5 OK/SAVE/CANCEL.
+// K1 toggles ON/OFF. K2 BACK/DECREASE, K3 NEXT/INCREASE, K4 OK/SAVE/CANCEL.
 // A buzzer uses the previously unused A1 pin. One finder LED remains ON for
 // 15 seconds, OFF for 5 seconds, then repeats.
 // Without an RTC or light sensor, the Uno cannot know actual night; the finder
@@ -30,14 +29,13 @@ const uint8_t PIN_FRONT_ECHO = 7;
 const uint8_t PIN_PUMP       = 8;   // pump MOSFET/relay, HIGH = on
 const uint8_t PIN_SERVO      = 9;   // SG90 yellow signal
 const uint8_t PIN_FINDER     = A4;  // single finder LED output
-const uint8_t PIN_K3         = 11;  // K3 back/decrease
-const uint8_t PIN_K4         = 12;  // K4 next/increase
-const uint8_t PIN_K5         = 13;  // K5 OK/save
+const uint8_t PIN_K2         = 11;  // K2 back/decrease
+const uint8_t PIN_K3         = 12;  // K3 next/increase
+const uint8_t PIN_K4         = 13;  // K4 OK/save
 const uint8_t PIN_SOIL1      = A0;
 const uint8_t PIN_BUZZER     = A1;  // active buzzer or piezo
 const uint8_t PIN_AIR        = A2;
-const uint8_t PIN_ON         = 10;  // K1; moved off D0 for ESP8266 serial
-const uint8_t PIN_OFF        = A5;  // K2; unused, retained as spare input
+const uint8_t PIN_K1         = 10;  // K1 ON/OFF; moved off D0 for ESP8266 serial
 
 const bool FINDER_ENABLED = true;
 
@@ -151,15 +149,14 @@ float calHeightCm = -1;
 // ---------- UI ----------
 enum UiMode : uint8_t { UI_OFF, UI_RUN, UI_CHOOSE_CROP, UI_CHOOSE_HEIGHT, UI_SAVED };
 UiMode uiMode = UI_OFF;
-uint8_t oldButtons = 0x3F;
+uint8_t oldButtons = 0x0F;
 
 uint8_t buttonMask() {
   uint8_t m = 0;
-  if (digitalRead(PIN_ON) == LOW) m |= 1 << 0;
-  if (digitalRead(PIN_OFF) == LOW) m |= 1 << 1;
+  if (digitalRead(PIN_K1) == LOW) m |= 1 << 0;
+  if (digitalRead(PIN_K2) == LOW) m |= 1 << 1;
   if (digitalRead(PIN_K3) == LOW) m |= 1 << 2;
   if (digitalRead(PIN_K4) == LOW) m |= 1 << 3;
-  if (digitalRead(PIN_K5) == LOW) m |= 1 << 4;
   return m;
 }
 
@@ -464,8 +461,8 @@ void finderTick() {
 // ---------- User interface ----------
 void handleButtons() {
   static unsigned long lastRead = 0;
-  static unsigned long k5DownAt = 0;
-  static bool k5LongHandled = false;
+  static unsigned long k4DownAt = 0;
+  static bool k4LongHandled = false;
   unsigned long now = millis();
   if (now - lastRead < BUTTON_INTERVAL_MS) return;
   lastRead = now;
@@ -481,7 +478,7 @@ void handleButtons() {
       digitalWrite(PIN_FINDER, LOW);
     }
   }
-  if (newPress(buttons, 2)) {
+  if (newPress(buttons, 1)) {
     if (uiMode == UI_RUN) {
       uiMode = UI_CHOOSE_CROP;
     } else if (uiMode == UI_CHOOSE_CROP) {
@@ -490,7 +487,7 @@ void handleButtons() {
       settings.targetHeightCm = max(10, (int)settings.targetHeightCm - 5);
     }
   }
-  if (newPress(buttons, 3)) {
+  if (newPress(buttons, 2)) {
     if (uiMode == UI_RUN) {
       uiMode = UI_CHOOSE_CROP;
     } else if (uiMode == UI_CHOOSE_CROP) {
@@ -501,20 +498,20 @@ void handleButtons() {
       uiMode = UI_RUN;
     }
   }
-  bool k5Down = buttons & (1 << 4);
-  bool k5WasDown = oldButtons & (1 << 4);
-  if (k5Down && !k5WasDown) {
-    k5DownAt = now;
-    k5LongHandled = false;
+  bool k4Down = buttons & (1 << 3);
+  bool k4WasDown = oldButtons & (1 << 3);
+  if (k4Down && !k4WasDown) {
+    k4DownAt = now;
+    k4LongHandled = false;
   }
-  if (k5Down && !k5LongHandled && now - k5DownAt >= 900UL) {
+  if (k4Down && !k4LongHandled && now - k4DownAt >= 900UL) {
     if (uiMode == UI_CHOOSE_CROP || uiMode == UI_CHOOSE_HEIGHT || uiMode == UI_SAVED) {
       loadSettings();
       uiMode = UI_RUN;
     }
-    k5LongHandled = true;
+    k4LongHandled = true;
   }
-  if (!k5Down && k5WasDown && !k5LongHandled) {
+  if (!k4Down && k4WasDown && !k4LongHandled) {
     if (uiMode == UI_CHOOSE_CROP) {
       uiMode = UI_CHOOSE_HEIGHT;
     } else if (uiMode == UI_CHOOSE_HEIGHT) {
@@ -617,11 +614,10 @@ void readRemoteCommands() {
 void setup() {
   // D0/D1 are reserved for hardware serial to the ESP8266.
   Serial.begin(9600);
-  pinMode(PIN_ON, INPUT_PULLUP);
-  pinMode(PIN_OFF, INPUT_PULLUP);
+  pinMode(PIN_K1, INPUT_PULLUP);
+  pinMode(PIN_K2, INPUT_PULLUP);
   pinMode(PIN_K3, INPUT_PULLUP);
   pinMode(PIN_K4, INPUT_PULLUP);
-  pinMode(PIN_K5, INPUT_PULLUP);
   pinMode(PIN_FINDER, OUTPUT);
   pinMode(PIN_PIR, INPUT);
   pinMode(PIN_SCAN_TRIG, OUTPUT); pinMode(PIN_SCAN_ECHO, INPUT);
