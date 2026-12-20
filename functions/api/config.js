@@ -7,7 +7,8 @@ const DEFAULT_CONFIG = {
   humMin: 40,
   humMax: 85,
   targetHeightCm: 30,
-  refillSeq: 0
+  refillSeq: 0,
+  calibration: { seq: 0, action: 'IDLE', cropCount: 1, cropIndex: 0, crop: 'CUSTOM', delta: 0 }
 };
 
 export async function onRequestGet({ request, env }) {
@@ -29,7 +30,16 @@ export async function onRequestPost({ request, env }) {
     humMin: Math.max(0, Math.min(100, Number(body.humMin ?? 40))),
     humMax: Math.max(0, Math.min(100, Number(body.humMax ?? 85))),
     targetHeightCm: Math.max(10, Math.min(150, Number(body.targetHeightCm ?? 30))),
-    refillSeq: Number(body.refillSeq || 0)
+    refillSeq: Number(body.refillSeq || 0),
+    calibration: {
+      seq: Number(body.calibration?.seq || 0),
+      action: String(body.calibration?.action || 'IDLE').slice(0, 16),
+      cropCount: Math.max(1, Math.min(8, Number(body.calibration?.cropCount || 1))),
+      cropIndex: Math.max(0, Math.min(7, Number(body.calibration?.cropIndex || 0))),
+      crop: String(body.calibration?.crop || body.crop || 'CUSTOM').slice(0, 32),
+      delta: Math.max(-30, Math.min(30, Number(body.calibration?.delta || 0))),
+      targetHeightCm: Math.max(10, Math.min(150, Number(body.calibration?.targetHeightCm ?? body.targetHeightCm ?? 30)))
+    }
   };
   await env.CROP_KV.put(`config:${deviceId}`, JSON.stringify(config));
   return Response.json({ ok: true, config });

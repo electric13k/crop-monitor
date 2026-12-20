@@ -212,3 +212,32 @@ Arduino Uno -> JSON at 9600 baud -> voltage divider -> ESP8266
 ESP8266 -> LittleFS queue -> HTTPS /api/ingest -> Cloudflare KV
 Phone -> Cloudflare Pages dashboard -> /api/stream SSE + /api/readings fallback
 ```
+
+
+## 12. Phone-led multi-crop calibration
+
+The TM1637 is only a four-digit clock-style display, so it is not used for the detailed wizard. Open the Cloudflare Pages dashboard on a phone. The dashboard first asks for **1–8 crop profiles**, then each crop is selected from the searchable preset library (or configured as CUSTOM with soil, temperature, and humidity limits).
+
+For each crop, follow the wizard in this order:
+
+1. Position the monitor and capture the lower fixed ultrasonic sensor's row/soil reference distance.
+2. Use the dashboard Back/−5° and Next/+5° controls to move the SG90 sideways. Aim at the crop point and capture the side distance.
+3. Manually tilt the ultrasonic bracket up or down. Do not force the SG90 gearbox or use the servo to tilt vertically. Aim at the crop top and capture the top distance.
+4. Review the calculated height, then save the crop and continue to the next profile.
+5. Cancel restores the last EEPROM-saved calibration; it does not overwrite saved slots.
+
+The Uno stores up to eight `CalSlot` records in EEPROM. Each record contains the crop index, servo angle, row distance, side distance, top distance, and calculated height. The ESP8266 polls the persisted calibration command in Cloudflare KV and relays it over serial only once per sequence number.
+
+### Height calculation
+
+```text
+heightCm = max(0, rowDistanceCm - topDistanceCm)
+```
+
+`rowDistanceCm` is the lower fixed sensor's distance from the monitor to the soil/row reference. `topDistanceCm` is the moving sensor's distance to the crop top after manual tilt. The side measurement and servo angle identify the crop's horizontal position; they are stored separately and are not subtracted from the height calculation. This keeps the geometry understandable and avoids treating a sideways distance as vertical height.
+
+### Compact display during calibration
+
+The phone shows the full instructions and decimal measurements. The TM1637 only flashes compact values such as `C 1` for the current crop slot, `d###` for row/side distance or servo angle, `h###` for top distance/height, and `E###` for a calibration error. Normal telemetry resumes after calibration. Local K3/K4 and K5 remain a fallback for the older simple offline crop/height editor; the phone workflow is the primary multi-crop interface.
+
+The dashboard writes actions such as `CAL START`, `CAL ROW`, `CAL MOVE ±5`, `CAL SIDE`, `CAL TOP`, `CAL SAVE`, and `CAL CANCEL` into the unauthenticated device config endpoint requested for this project. The Uno is still the safety controller: watering remains automatic and continues from its last saved settings if Wi-Fi is unavailable.

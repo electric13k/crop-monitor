@@ -24,12 +24,14 @@ String lastJson = "{}";
 unsigned long lastSync = 0;
 unsigned long lastConfigPoll = 0;
 long lastRefillSeq = 0;
+long lastCalibrationSeq = 0;
 unsigned long lastDisplay = 0;
 unsigned long lastWifiAttempt = 0;
 uint8_t displayPage = 0;
 unsigned long lastBlink = 0;
 bool displayVisible = true;
 String lastUi = "";
+String lastCalState = "";
 
 float numberFromJson(const String &json, const String &key, float fallback = 0) {
   String marker = "\"" + key + "\":";
@@ -97,6 +99,22 @@ void renderPage() {
 void showPage() {
   unsigned long now = millis();
   String ui = stringFromJson(lastJson, "ui", "RUN");
+  String calState = stringFromJson(lastJson, "calState", "IDLE");
+  if (calState != "IDLE" && calState != "SAVED" && calState != "CANCELLED") {
+    if (calState != lastCalState) { lastCalState = calState; displayVisible = true; lastBlink = now; }
+    if (now - lastBlink >= 700UL) { lastBlink = now; displayVisible = !displayVisible; }
+    if (!displayVisible) { display.clear(); return; }
+    int index = (int)numberFromJson(lastJson, "calIndex", 0) + 1;
+    int angle = (int)numberFromJson(lastJson, "calAngle", 90);
+    if (calState == "ROW") showLabeledValue('d', (int)numberFromJson(lastJson, "calRow", 0), 'C');
+    else if (calState == "SIDE") showLabeledValue('d', (int)numberFromJson(lastJson, "calSide", 0), 'C');
+    else if (calState == "TOP") showLabeledValue('h', (int)numberFromJson(lastJson, "calTop", 0), 'C');
+    else if (calState == "REVIEW") showLabeledValue('h', (int)numberFromJson(lastJson, "calHeight", 0), 'C');
+    else if (calState == "ERROR") showLabeledValue('E', index, ' ');
+    else if (calState == "SELECT") showLabeledValue('C', index, ' ');
+    else showLabeledValue('d', angle, ' ');
+    return;
+  }
   bool editing = ui.startsWith("EDIT_");
   if (ui != lastUi) {
     lastUi = ui;
@@ -220,6 +238,19 @@ void pollConfig() {
       " hMax=" + String(numberFromJson(config, "humMax", 85), 1) +
       " height=" + String(numberFromJson(config, "targetHeightCm", 30), 0);
     Serial.println(command);
+    long calibrationSeq = (long)numberFromJson(config, "seq", 0);
+    String calibrationAction = stringFromJson(config, "action", "");
+    if (calibrationSeq > lastCalibrationSeq && calibrationAction.length()) {
+      int count = constrain((int)numberFromJson(config, "cropCount", 1), 1, 8);
+      int index = constrain((int)numberFromJson(config, "cropIndex", 0), 0, 7);
+      String crop = stringFromJson(config, "crop", "CUSTOM");
+      String calCommand = "CAL ";
+      if (calibrationAction == "START") calCommand += "START " + String(count) + " " + String(index) + " " + crop;
+      else if (calibrationAction == "MOVE") calCommand += "MOVE " + String((int)numberFromJson(config, "delta", 0));
+      else calCommand += calibrationAction;
+      Serial.println(calCommand);
+      lastCalibrationSeq = calibrationSeq;
+    }
     long refillSeq = (long)numberFromJson(config, "refillSeq", 0);
     if (refillSeq > lastRefillSeq) {
       Serial.println("REFILL");

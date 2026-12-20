@@ -5,96 +5,58 @@ import '@heroui/styles';
 import './styles.css';
 
 const deviceId = 'crop-monitor-01';
-const emptyConfig = { crop: 'CUSTOM', customName: '', soilMin: 35, tempMin: 15, tempMax: 32, humMin: 40, humMax: 85, targetHeightCm: 30 };
+const emptyConfig = { crop: 'CUSTOM', customName: '', soilMin: 35, tempMin: 15, tempMax: 32, humMin: 40, humMax: 85, targetHeightCm: 30, calibration: { seq: 0, action: 'IDLE', cropCount: 1, cropIndex: 0, crop: 'CUSTOM' } };
+const steps = ['count', 'profile', 'row', 'side', 'top', 'review'];
 
-function cropLabel(name) {
-  return String(name || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase());
-}
-
-function Metric({ label, value, unit, warning }) {
-  return <Card className={`metric ${warning ? 'metric-warning' : ''}`}><p className="metric-label">{label}</p><p className="metric-value">{value ?? '--'}<span>{unit}</span></p></Card>;
-}
+function cropLabel(name) { return String(name || '').toLowerCase().replace(/\b\w/g, letter => letter.toUpperCase()); }
+function Metric({ label, value, unit, warning }) { return <Card className={`metric ${warning ? 'metric-warning' : ''}`}><p className="metric-label">{label}</p><p className="metric-value">{value ?? '--'}<span>{unit}</span></p></Card>; }
 
 function App() {
-  const [latest, setLatest] = useState(null);
-  const [history, setHistory] = useState([]);
-  const [crops, setCrops] = useState([]);
-  const [cropSearch, setCropSearch] = useState('');
-  const [config, setConfig] = useState(emptyConfig);
-  const [message, setMessage] = useState('Waiting for device…');
-  const [online, setOnline] = useState(false);
-  const [streamState, setStreamState] = useState('connecting');
+  const [latest, setLatest] = useState(null), [history, setHistory] = useState([]), [crops, setCrops] = useState([]);
+  const [cropSearch, setCropSearch] = useState(''), [config, setConfig] = useState(emptyConfig), [message, setMessage] = useState('Waiting for device…');
+  const [online, setOnline] = useState(false), [streamState, setStreamState] = useState('connecting');
+  const [cropCount, setCropCount] = useState(1), [calStep, setCalStep] = useState('count'), [calIndex, setCalIndex] = useState(0);
+  const [profiles, setProfiles] = useState([]);
 
-  const loadReadings = async () => {
-    try {
-      const response = await fetch(`/api/readings?deviceId=${encodeURIComponent(deviceId)}`, { cache: 'no-store' });
-      const data = await response.json();
-      setLatest(data.latest?.reading || null);
-      setHistory(data.history || []);
-      setOnline(Boolean(data.latest));
-    } catch {
-      setOnline(false);
-    }
-  };
+  const loadReadings = async () => { try { const r = await fetch(`/api/readings?deviceId=${encodeURIComponent(deviceId)}`, { cache: 'no-store' }); const d = await r.json(); setLatest(d.latest?.reading || null); setHistory(d.history || []); setOnline(Boolean(d.latest)); } catch { setOnline(false); } };
+  useEffect(() => { (async () => { const cr = await fetch('/api/crops'); if (cr.ok) setCrops((await cr.json()).crops || []); const r = await fetch(`/api/config?deviceId=${deviceId}`); if (r.ok) { const d = await r.json(); setConfig({ ...emptyConfig, ...d, calibration: { ...emptyConfig.calibration, ...(d.calibration || {}) } }); setCropCount(Number(d.calibration?.cropCount || 1)); } await loadReadings(); })(); }, []);
+  useEffect(() => { let source, reconnect; const connect = () => { source = new EventSource(`/api/stream?deviceId=${encodeURIComponent(deviceId)}`); setStreamState('connecting'); source.addEventListener('reading', async () => { setStreamState('live'); await loadReadings(); }); source.onopen = () => setStreamState('live'); source.onerror = () => { setStreamState('reconnecting'); source.close(); reconnect = setTimeout(connect, 3000); }; }; connect(); const fallback = setInterval(loadReadings, 15000); return () => { source?.close(); clearTimeout(reconnect); clearInterval(fallback); }; }, []);
 
-  useEffect(() => {
-    (async () => {
-      const cropResponse = await fetch('/api/crops');
-      if (cropResponse.ok) setCrops((await cropResponse.json()).crops || []);
-      const configResponse = await fetch(`/api/config?deviceId=${deviceId}`);
-      if (configResponse.ok) setConfig({ ...emptyConfig, ...(await configResponse.json()) });
-      await loadReadings();
-    })();
-  }, []);
+  const alerts = Number(latest?.alerts || 0), displayCrop = latest?.crop || config.customName || 'CUSTOM CROP';
+  const cropOptions = useMemo(() => crops.filter(c => cropLabel(c.name).toLowerCase().includes(cropSearch.trim().toLowerCase())).map(c => ({ key: c.name, values: c })), [crops, cropSearch]);
+  const selectedPreset = crops.find(c => c.name === config.crop), currentProfile = profiles[calIndex] || config;
+  const update = (key, value) => setConfig(c => ({ ...c, [key]: value }));
+  const applyCropPreset = key => { const c = crops.find(x => x.name === key); if (!c) return; const p = { crop: c.name, customName: c.name, soilMin: c.soilMin, tempMin: c.tempMin, tempMax: c.tempMax, humMin: c.humMin, humMax: c.humMax, targetHeightCm: config.targetHeightCm }; setConfig(x => ({ ...x, ...p })); setProfiles(x => { const a = [...x]; a[calIndex] = p; return a; }); };
+  const postConfig = async next => { const response = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId, ...config, calibration: { ...(config.calibration || {}), ...next } }) }); if (!response.ok) throw new Error('save failed'); const data = await response.json(); setConfig(x => ({ ...x, ...data.config })); return data.config; };
+  const saveProfile = async () => { try { await postConfig({ action: 'IDLE' }); setMessage('Profile saved. ESP8266 will sync it within 60 seconds.'); } catch { setMessage('Save failed.'); } };
+  const command = async (action, extra = {}) => { const seq = Number(config.calibration?.seq || 0) + 1; try { await postConfig({ seq, action, cropCount, cropIndex: calIndex, crop: currentProfile.crop || config.crop, ...extra }); setMessage(`Sent ${action} to the device.`); } catch { setMessage('Calibration command failed.'); } };
+  const startCalibration = async () => { setCalIndex(0); setCalStep('profile'); await command('START', { cropIndex: 0, crop: profiles[0]?.crop || config.crop }); };
+  const chooseCount = () => { const n = Math.max(1, Math.min(8, Number(cropCount) || 1)); setCropCount(n); setProfiles(Array.from({ length: n }, (_, i) => profiles[i] || { ...config })); setCalStep('profile'); };
+  const capture = async (action, next) => { await command(action); setCalStep(next); };
+  const nextCrop = async () => { if (calIndex + 1 >= cropCount) { setCalStep('count'); setMessage('All crop profiles calibrated.'); return; } const i = calIndex + 1; setCalIndex(i); setCalStep('profile'); await command('START', { cropIndex: i, crop: profiles[i]?.crop || config.crop }); };
+  const cancelCalibration = async () => { await command('CANCEL'); setCalStep('count'); setMessage('Calibration cancelled; EEPROM-saved profiles were not changed.'); };
+  const acknowledgeRefill = async () => { const r = await fetch('/api/refill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId }) }); setMessage(r.ok ? 'Refill acknowledged. Pump remains automatic.' : 'Refill acknowledgement failed.'); };
 
-  useEffect(() => {
-    let source;
-    let reconnect;
-    const connect = () => {
-      source = new EventSource(`/api/stream?deviceId=${encodeURIComponent(deviceId)}`);
-      setStreamState('connecting');
-      source.addEventListener('reading', async () => { setStreamState('live'); await loadReadings(); });
-      source.onopen = () => setStreamState('live');
-      source.onerror = () => { setStreamState('reconnecting'); source.close(); reconnect = setTimeout(connect, 3000); };
-    };
-    connect();
-    const fallback = setInterval(loadReadings, 15000);
-    return () => { source?.close(); clearTimeout(reconnect); clearInterval(fallback); };
-  }, []);
-
-  const alerts = Number(latest?.alerts || 0);
-  const displayCrop = latest?.crop || config.customName || 'CUSTOM CROP';
-  const streamLabel = streamState === 'live' ? 'LIVE STREAM' : streamState === 'reconnecting' ? 'RECONNECTING' : 'CONNECTING';
-  const cropOptions = useMemo(() => crops
-    .filter(crop => cropLabel(crop.name).toLowerCase().includes(cropSearch.trim().toLowerCase()))
-    .map(crop => ({ key: crop.name, label: cropLabel(crop.name), values: crop })), [crops, cropSearch]);
-  const selectedPreset = crops.find(crop => crop.name === config.crop);
-  const previewOptions = cropOptions.slice(0, 8);
-
-  const update = (key, value) => setConfig(current => ({ ...current, [key]: value }));
-  const applyCropPreset = value => {
-    const key = typeof value === 'string' ? value : value?.key || value?.currentKey || value?.target?.value || '';
-    const selected = crops.find(crop => crop.name === key);
-    if (!selected) return;
-    setConfig(current => ({ ...current, crop: selected.name, soilMin: selected.soilMin, tempMin: selected.tempMin, tempMax: selected.tempMax, humMin: selected.humMin, humMax: selected.humMax }));
-  };
-  const saveProfile = async () => {
-    const response = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId, ...config, targetHeightCm: Number(config.targetHeightCm) }) });
-    setMessage(response.ok ? 'Profile saved. ESP8266 will sync it within 60 seconds.' : 'Save failed.');
-  };
-  const acknowledgeRefill = async () => {
-    const response = await fetch('/api/refill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ deviceId }) });
-    setMessage(response.ok ? 'Refill acknowledged. Pump remains automatic.' : 'Refill acknowledgement failed.');
-  };
-
+  const calState = latest?.calState || 'IDLE';
   return <main className="app-shell">
-    <header className="topbar"><div><p className="kicker">CROP MONITOR / CLOUDFLARE</p><h1>Field dashboard</h1><p className="subtitle">Offline-first telemetry, automatic watering, and live device state.</p></div><Chip color={online ? 'success' : 'warning'} variant="flat">{online ? 'DEVICE ONLINE' : 'WAITING FOR DEVICE'}</Chip></header>
-    <section className="hero-card"><div><p className="kicker">ACTIVE PROFILE</p><h2>{displayCrop}</h2><p className="hero-temperature">{latest?.t == null ? '--' : Number(latest.t).toFixed(1)}°C</p><p className="hero-meta">Humidity {latest?.h ?? '--'}% · Soil {latest?.s1 ?? '--'}% · {streamLabel}</p></div><div className="pulse-orb" aria-hidden="true" /></section>
+    <header className="topbar"><div><p className="kicker">CROP MONITOR / CLOUDFLARE</p><h1>Field dashboard</h1><p className="subtitle">Phone-led calibration, offline-first telemetry, automatic watering.</p></div><Chip color={online ? 'success' : 'warning'} variant="flat">{online ? 'DEVICE ONLINE' : 'WAITING FOR DEVICE'}</Chip></header>
+    <section className="hero-card"><div><p className="kicker">ACTIVE PROFILE</p><h2>{displayCrop}</h2><p className="hero-temperature">{latest?.t == null ? '--' : Number(latest.t).toFixed(1)}°C</p><p className="hero-meta">Humidity {latest?.h ?? '--'}% · Soil {latest?.s1 ?? '--'}% · {streamState.toUpperCase()}</p></div><div className="pulse-orb" aria-hidden="true" /></section>
     <section className="metrics-grid"><Metric label="Humidity" value={latest?.h} unit="%"/><Metric label="Soil moisture" value={latest?.s1} unit="%"/><Metric label="Plant height" value={latest?.plantHeight} unit=" cm"/><Metric label="Plant distance" value={latest?.plantDistance} unit=" cm"/><Metric label="Tank estimate" value={latest?.tank} unit=" mL" warning={alerts & 32}/><Metric label="Error code" value={alerts ? `E${String(alerts).padStart(2, '0')}` : 'OK'} unit={alerts ? ' check needed' : ' clear'} warning={alerts}/></section>
-    <Card className="section-card"><div className="section-heading"><div><p className="kicker">CONTROL PROFILE</p><h2>Crop thresholds</h2></div><Button className="action-button" variant="primary" size="lg" onPress={saveProfile}>Save profile</Button></div><Separator/><div className="form-grid"><div className="hero-select-field"><Label>Crop preset</Label><Input aria-label="Search crop presets" value={cropSearch} onValueChange={setCropSearch} placeholder="Search 100+ crops…"/><Card className="preset-preview" aria-label="Crop preset search results"><div className="preset-preview-header"><span>{cropSearch ? `${cropOptions.length} matches` : 'Popular presets'}</span><Chip variant="flat">Click a crop</Chip></div>{previewOptions.length ? <div className="preset-results">{previewOptions.map(option => <Button key={option.key} className={`preset-result ${config.crop === option.key ? 'preset-result-selected' : ''}`} variant={config.crop === option.key ? 'secondary' : 'outline'} onPress={() => applyCropPreset(option.key)}><span className="preset-result-name">{option.label}</span><span className="preset-result-values">Soil ≥ {option.values.soilMin}% · Temp {option.values.tempMin}–{option.values.tempMax}°C · Humidity {option.values.humMin}–{option.values.humMax}%</span></Button>)}</div> : <p className="field-help">No crop matches. Try another name or choose Custom below.</p>}</Card><Select aria-label="Choose a crop preset" className="hero-select" value={config.crop} onChange={applyCropPreset}><Select.Trigger><Select.Value /></Select.Trigger><Select.Popover><ListBox>{cropOptions.length ? cropOptions.map(option => <ListBox.Item key={option.key} id={option.key}>{option.label}</ListBox.Item>) : <ListBox.Item id="no-results" isDisabled>No matching crops</ListBox.Item>}</ListBox></Select.Popover></Select><p className="field-help">Search results show every preset’s labels and thresholds. Choose Custom for your own values.</p></div>{config.crop === 'CUSTOM' && <><Input className="compact-number" label="Custom crop name" value={config.customName || ''} onValueChange={value => update('customName', value)} placeholder="My crop"/><Input className="compact-number" label="Soil minimum (%)" type="number" inputMode="numeric" value={String(config.soilMin)} onValueChange={value => update('soilMin', Number(value))}/><Input className="compact-number" label="Temperature minimum (°C)" type="number" inputMode="numeric" value={String(config.tempMin)} onValueChange={value => update('tempMin', Number(value))}/><Input className="compact-number" label="Temperature maximum (°C)" type="number" inputMode="numeric" value={String(config.tempMax)} onValueChange={value => update('tempMax', Number(value))}/><Input className="compact-number" label="Humidity minimum (%)" type="number" inputMode="numeric" value={String(config.humMin)} onValueChange={value => update('humMin', Number(value))}/><Input className="compact-number" label="Humidity maximum (%)" type="number" inputMode="numeric" value={String(config.humMax)} onValueChange={value => update('humMax', Number(value))}/></>}<Input className="compact-number" label="Plant target height (cm)" type="number" inputMode="numeric" value={String(config.targetHeightCm)} onValueChange={value => update('targetHeightCm', Number(value))}/></div>{selectedPreset && <div className="selected-preset-summary"><Chip color="success" variant="flat">Selected: {cropLabel(selectedPreset.name)}</Chip><span>Soil minimum: {selectedPreset.soilMin}%</span><span>Temperature: {selectedPreset.tempMin}–{selectedPreset.tempMax}°C</span><span>Humidity: {selectedPreset.humMin}–{selectedPreset.humMax}%</span></div>}<p className="helper">{message}</p></Card>
-    <Card className="section-card"><div className="section-heading"><div><p className="kicker">TANK CONTROL</p><h2>Refill tracking</h2></div><Button className="action-button action-button-secondary" variant="secondary" size="lg" onPress={acknowledgeRefill}>Acknowledge refill</Button></div><p className="helper">Use this after physically filling the tank. It resets the estimate; it never manually starts the pump.</p></Card>
+
+    <Card className="section-card calibration-card"><div className="section-heading"><div><p className="kicker">PHONE CALIBRATION</p><h2>Measure up to 8 crop positions</h2></div><Chip variant="flat">Device: {calState}</Chip></div><Separator/>
+      {calStep === 'count' && <div className="wizard-panel"><p>First choose how many crop profiles this monitor should detect. The TM1637 stays compact; all instructions and measurements appear here.</p><Input className="compact-number" label="Number of crops" type="number" min="1" max="8" value={String(cropCount)} onValueChange={v => setCropCount(v)}/><Button variant="primary" onPress={chooseCount}>Continue to crop profiles</Button></div>}
+      {calStep === 'profile' && <div className="wizard-panel"><Chip color="primary" variant="flat">Crop {calIndex + 1} of {cropCount}</Chip><p>Select the crop and confirm its common soil, temperature, and humidity profile before measuring.</p><Input aria-label="Search crop presets" value={cropSearch} onValueChange={setCropSearch} placeholder="Search 100+ crops…"/><div className="preset-results">{cropOptions.slice(0, 8).map(o => <Button key={o.key} className="preset-result" variant={currentProfile.crop === o.key ? 'secondary' : 'outline'} onPress={() => applyCropPreset(o.key)}><span>{cropLabel(o.key)}</span><small>Soil ≥ {o.values.soilMin}% · {o.values.tempMin}–{o.values.tempMax}°C · Humidity {o.values.humMin}–{o.values.humMax}%</small></Button>)}</div><div className="wizard-actions"><Button variant="primary" onPress={() => { command('START', { crop: currentProfile.crop || config.crop }); setCalStep('row'); }}>Positioned — measure row distance</Button><Button variant="ghost" onPress={cancelCalibration}>Cancel</Button></div></div>}
+      {calStep === 'row' && <div className="wizard-panel"><Chip variant="flat">Crop {calIndex + 1} · Step 1/4</Chip><h3>Reference distance</h3><p>Place the lower fixed ultrasonic sensor facing the soil/row surface, then capture the monitor-to-row distance.</p><Measurement label="Row reference" value={latest?.calRow} unit="cm"/><Button variant="primary" onPress={() => capture('ROW', 'side')}>Capture row distance</Button></div>}
+      {calStep === 'side' && <div className="wizard-panel"><Chip variant="flat">Crop {calIndex + 1} · Step 2/4</Chip><h3>Crop-side position</h3><p>Use the buttons to sweep the moving sensor sideways in 5° steps. The current angle and live distance are shown below.</p><div className="cal-readings"><Measurement label="Servo angle" value={latest?.calAngle} unit="°"/><Measurement label="Side distance" value={latest?.calSide} unit="cm"/></div><div className="wizard-actions"><Button onPress={() => command('MOVE', { delta: -5 })}>Back / −5°</Button><Button onPress={() => command('MOVE', { delta: 5 })}>Next / +5°</Button><Button variant="primary" onPress={() => capture('SIDE', 'top')}>Capture side</Button></div></div>}
+      {calStep === 'top' && <div className="wizard-panel"><Chip variant="flat">Crop {calIndex + 1} · Step 3/4</Chip><h3>Crop-top distance</h3><p>Manually tilt the ultrasonic bracket up or down. Do not force the SG90 gearbox. Aim at the crop top and capture.</p><Measurement label="Top distance" value={latest?.calTop} unit="cm"/><Button variant="primary" onPress={() => capture('TOP', 'review')}>Capture crop top</Button></div>}
+      {calStep === 'review' && <div className="wizard-panel"><Chip variant="flat">Crop {calIndex + 1} · Review</Chip><h3>Calculated height: {latest?.calHeight ?? '--'} cm</h3><p>Height = row/reference distance ({latest?.calRow ?? '--'} cm) − crop-top distance ({latest?.calTop ?? '--'} cm). Negative results are clamped to zero in the Uno firmware.</p><div className="cal-readings"><Measurement label="Row" value={latest?.calRow} unit="cm"/><Measurement label="Top" value={latest?.calTop} unit="cm"/><Measurement label="Height" value={latest?.calHeight} unit="cm"/></div><div className="wizard-actions"><Button variant="primary" onPress={async () => { await command('SAVE'); await nextCrop(); }}>{calIndex + 1 < cropCount ? 'Save and calibrate next crop' : 'Save final profile'}</Button><Button variant="ghost" onPress={cancelCalibration}>Cancel / restore saved</Button></div></div>}
+      <p className="helper">{message}</p>
+    </Card>
+
+    <Card className="section-card"><div className="section-heading"><div><p className="kicker">CONTROL PROFILE</p><h2>Crop thresholds</h2></div><Button className="action-button" variant="primary" onPress={saveProfile}>Save profile</Button></div><Separator/><div className="form-grid"><div className="hero-select-field"><Label>Crop preset</Label><Select aria-label="Choose a crop preset" value={config.crop} onChange={e => applyCropPreset(typeof e === 'string' ? e : e?.target?.value)}><Select.Trigger><Select.Value /></Select.Trigger><Select.Popover><ListBox>{crops.map(c => <ListBox.Item key={c.name} id={c.name}>{cropLabel(c.name)}</ListBox.Item>)}</ListBox></Select.Popover></Select></div>{config.crop === 'CUSTOM' && <><Input className="compact-number" label="Custom crop name" value={config.customName || ''} onValueChange={v => update('customName', v)}/><Input className="compact-number" label="Soil minimum (%)" type="number" value={String(config.soilMin)} onValueChange={v => update('soilMin', Number(v))}/></>}<Input className="compact-number" label="Plant target height (cm)" type="number" value={String(config.targetHeightCm)} onValueChange={v => update('targetHeightCm', Number(v))}/></div></Card>
+    <Card className="section-card"><div className="section-heading"><div><p className="kicker">TANK CONTROL</p><h2>Refill tracking</h2></div><Button variant="secondary" onPress={acknowledgeRefill}>Acknowledge refill</Button></div><p className="helper">This resets the estimate; it never manually starts the pump.</p></Card>
     <Card className="section-card"><div className="section-heading"><div><p className="kicker">RECENT EVENTS</p><h2>Device history</h2></div><Chip variant="flat">{history.length} stored</Chip></div><Separator/><div className="event-list">{history.slice(0, 8).map(item => <div className="event-row" key={`${item.ts}-${item.reading?.t}`}><span>{new Date(item.ts).toLocaleString()}</span><strong>{item.reading?.crop || 'device'}</strong><small>soil {item.reading?.s1 ?? '--'}% · temp {item.reading?.t ?? '--'}°C · alerts {item.reading?.alerts ?? 0}</small></div>)}</div></Card>
   </main>;
 }
-
+function Measurement({ label, value, unit }) { return <div className="measurement"><span>{label}</span><strong>{value == null || value === '' ? '--' : Number(value).toFixed(1)} {unit}</strong></div>; }
 createRoot(document.getElementById('root')).render(<App />);

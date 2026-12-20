@@ -171,3 +171,16 @@ The custom profile accepts a name, soil threshold, temperature range, humidity r
 7. Set the dashboard secrets and deploy Pages.
 
 Open `docs/wiring.html` locally for the visual wiring diagram.
+
+
+## Phone-led multi-crop calibration
+
+The dashboard asks for the number of crop profiles first, from 1 to 8. It then gathers the selected crop's common soil, temperature, and humidity profile and guides the user through each crop individually. The lower fixed ultrasonic captures the row/soil reference, the SG90 moves the plant-height ultrasonic sideways in small increments for the crop position, and the user manually tilts the ultrasonic bracket to capture the crop-top distance. The TM1637 remains a compact status display; it does not attempt to show the full wizard.
+
+The Uno stores one EEPROM slot per crop. Height is calculated as:
+
+```text
+heightCm = max(0, rowDistanceCm - topDistanceCm)
+```
+
+The side distance and servo angle identify the crop position and are stored separately. The phone sends sequenced `CAL START`, `CAL ROW`, `CAL MOVE`, `CAL SIDE`, `CAL TOP`, `CAL SAVE`, and `CAL CANCEL` commands through the ESP8266. Cancel leaves the previous EEPROM-saved values intact. See [`docs/wiring.md`](docs/wiring.md#12-phone-led-multi-crop-calibration) for the complete procedure and compact display codes.

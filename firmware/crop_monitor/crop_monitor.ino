@@ -94,8 +94,22 @@ struct Settings {
   float customHumMin;
   float customHumMax;
 };
-const uint16_t SETTINGS_MAGIC = 0x4353; // changed when custom profile fields were added
+const uint16_t SETTINGS_MAGIC = 0x4354; // calibration storage layout revision
 Settings settings;
+
+const uint8_t CAL_SLOTS = 8;
+struct CalSlot {
+  uint8_t valid;
+  uint8_t crop;
+  uint16_t servoAngle;
+  float rowDistanceCm;
+  float sideDistanceCm;
+  float topDistanceCm;
+  float heightCm;
+};
+CalSlot calSlots[CAL_SLOTS];
+const int CAL_BASE = sizeof(Settings);
+const int TANK_ADDR = CAL_BASE + sizeof(calSlots);
 
 // ---------- Runtime ----------
 Servo scanServo;
@@ -121,6 +135,18 @@ unsigned long motionCount = 0;
 unsigned long buzzerNextMs = 0;
 uint8_t buzzerRemaining = 0;
 bool buzzerOn = false;
+
+// ---------- Phone-guided calibration ----------
+enum CalState : uint8_t { CAL_IDLE, CAL_SELECT, CAL_ROW, CAL_SIDE, CAL_TOP, CAL_REVIEW, CAL_SAVED, CAL_CANCELLED, CAL_ERROR };
+CalState calState = CAL_IDLE;
+uint8_t calCount = 0;
+uint8_t calIndex = 0;
+uint8_t calCrop = 0;
+uint16_t calServoAngle = 90;
+float calRowDistanceCm = -1;
+float calSideDistanceCm = -1;
+float calTopDistanceCm = -1;
+float calHeightCm = -1;
 
 // ---------- UI ----------
 enum UiMode : uint8_t { UI_OFF, UI_RUN, UI_CHOOSE_CROP, UI_CHOOSE_HEIGHT, UI_SAVED };
@@ -158,20 +184,31 @@ void loadSettings() {
   }
 }
 
+void loadCalSlots() {
+  EEPROM.get(CAL_BASE, calSlots);
+  for (uint8_t i = 0; i < CAL_SLOTS; i++) {
+    if (calSlots[i].valid != 1 || calSlots[i].crop >= CROP_COUNT ||
+        calSlots[i].servoAngle > 180 || calSlots[i].rowDistanceCm < 0 ||
+        calSlots[i].topDistanceCm < 0) calSlots[i].valid = 0;
+  }
+}
+
+void saveCalSlots() { EEPROM.put(CAL_BASE, calSlots); }
+
 void saveSettings() {
   EEPROM.put(0, settings);
 }
 
 void loadTank() {
   uint16_t stored;
-  EEPROM.get(sizeof(Settings), stored);
+  EEPROM.get(TANK_ADDR, stored);
   if (stored > TANK_CAPACITY_ML) stored = TANK_CAPACITY_ML;
   tankMl = stored;
 }
 
 void saveTank() {
   uint16_t stored = (uint16_t)constrain((int)tankMl, 0, (int)TANK_CAPACITY_ML);
-  EEPROM.put(sizeof(Settings), stored);
+  EEPROM.put(TANK_ADDR, stored);
 }
 
 // ---------- Sensors ----------
@@ -304,7 +341,104 @@ uint8_t alertMask() {
   return a;
 }
 
+uint8_t cropFromName(const char *name) {
+  for (uint8_t i = 0; i < CROP_COUNT; i++) if (!strcmp(name, CROPS[i].name)) return i;
+  return 0;
+}
+
+const char *calStateName() {
+  switch (calState) {
+    case CAL_SELECT: return "SELECT";
+    case CAL_ROW: return "ROW";
+    case CAL_SIDE: return "SIDE";
+    case CAL_TOP: return "TOP";
+    case CAL_REVIEW: return "REVIEW";
+    case CAL_SAVED: return "SAVED";
+    case CAL_CANCELLED: return "CANCELLED";
+    case CAL_ERROR: return "ERROR";
+    default: return "IDLE";
+  }
+}
+
+void calibrationMove(int delta) {
+  calServoAngle = constrain((int)calServoAngle + delta, 0, 180);
+  scanServo.attach(PIN_SERVO);
+  scanServo.write(calServoAngle);
+  delay(120);
+  calState = CAL_SIDE;
+}
+
+void calibrationCaptureRow() {
+  float value = readDistanceCm(PIN_FRONT_TRIG, PIN_FRONT_ECHO);
+  if (value <= 0 || value > SCAN_MAX_CM) { calState = CAL_ERROR; return; }
+  calRowDistanceCm = value;
+  calState = CAL_SIDE;
+}
+
+void calibrationCaptureMoving(bool top) {
+  float value = readDistanceCm(PIN_SCAN_TRIG, PIN_SCAN_ECHO);
+  if (value <= 0 || value > SCAN_MAX_CM) { calState = CAL_ERROR; return; }
+  if (top) {
+    calTopDistanceCm = value;
+    calHeightCm = calRowDistanceCm > value ? calRowDistanceCm - value : 0;
+    calState = CAL_REVIEW;
+  } else {
+    calSideDistanceCm = value;
+    calState = CAL_TOP;
+  }
+}
+
+void calibrationSave() {
+  if (calIndex >= CAL_SLOTS || calRowDistanceCm < 0 || calSideDistanceCm < 0 || calTopDistanceCm < 0) {
+    calState = CAL_ERROR;
+    return;
+  }
+  calSlots[calIndex].valid = 1;
+  calSlots[calIndex].crop = calCrop;
+  calSlots[calIndex].servoAngle = calServoAngle;
+  calSlots[calIndex].rowDistanceCm = calRowDistanceCm;
+  calSlots[calIndex].sideDistanceCm = calSideDistanceCm;
+  calSlots[calIndex].topDistanceCm = calTopDistanceCm;
+  calSlots[calIndex].heightCm = calHeightCm;
+  settings.crop = calCrop;
+  settings.soilReferenceCm = calRowDistanceCm;
+  settings.targetHeightCm = constrain((int)(calHeightCm + 0.5), 10, 150);
+  saveCalSlots();
+  saveSettings();
+  scanServo.detach();
+  calState = CAL_SAVED;
+}
+
+void handleCalibrationCommand(char *line) {
+  char *action = strtok(line, " ");
+  action = strtok(NULL, " ");
+  if (!action) return;
+  if (!strcmp(action, "START")) {
+    char *countToken = strtok(NULL, " ");
+    char *indexToken = strtok(NULL, " ");
+    if (!countToken || !indexToken) { calState = CAL_ERROR; return; }
+    calCount = constrain(atoi(countToken), 1, CAL_SLOTS);
+    calIndex = constrain(atoi(indexToken), 0, CAL_SLOTS - 1);
+    char *cropName = strtok(NULL, " ");
+    calCrop = cropName ? cropFromName(cropName) : settings.crop;
+    calServoAngle = 90;
+    calRowDistanceCm = calSideDistanceCm = calTopDistanceCm = calHeightCm = -1;
+    calState = CAL_SELECT;
+    poweredOn = true;
+  } else if (!strcmp(action, "ROW")) calibrationCaptureRow();
+  else if (!strcmp(action, "MOVE")) {
+    char *deltaToken = strtok(NULL, " ");
+    if (!deltaToken) { calState = CAL_ERROR; return; }
+    calibrationMove(atoi(deltaToken));
+  }
+  else if (!strcmp(action, "SIDE")) calibrationCaptureMoving(false);
+  else if (!strcmp(action, "TOP")) calibrationCaptureMoving(true);
+  else if (!strcmp(action, "SAVE")) calibrationSave();
+  else if (!strcmp(action, "CANCEL")) { scanServo.detach(); calState = CAL_CANCELLED; }
+}
+
 const char *uiModeName() {
+  if (calState != CAL_IDLE && calState != CAL_CANCELLED && calState != CAL_SAVED) return "CAL";
   if (uiMode == UI_CHOOSE_CROP) return "EDIT_CROP";
   if (uiMode == UI_CHOOSE_HEIGHT) return "EDIT_HEIGHT";
   if (uiMode == UI_SAVED) return "SAVED";
@@ -409,6 +543,15 @@ void report() {
   Serial.print(F(",\"editValue\":"));
   if (uiMode == UI_CHOOSE_CROP) Serial.print(settings.crop);
   else Serial.print(settings.targetHeightCm);
+  Serial.print(F(",\"calState\":\"")); Serial.print(calStateName()); Serial.print(F("\""));
+  Serial.print(F(",\"calIndex\":")); Serial.print(calIndex);
+  Serial.print(F(",\"calCount\":")); Serial.print(calCount);
+  Serial.print(F(",\"calCrop\":\"")); Serial.print(CROPS[calCrop].name); Serial.print(F("\""));
+  Serial.print(F(",\"calAngle\":")); Serial.print(calServoAngle);
+  Serial.print(F(",\"calRow\":")); if (calRowDistanceCm < 0) Serial.print(F("null")); else Serial.print(calRowDistanceCm, 1);
+  Serial.print(F(",\"calSide\":")); if (calSideDistanceCm < 0) Serial.print(F("null")); else Serial.print(calSideDistanceCm, 1);
+  Serial.print(F(",\"calTop\":")); if (calTopDistanceCm < 0) Serial.print(F("null")); else Serial.print(calTopDistanceCm, 1);
+  Serial.print(F(",\"calHeight\":")); if (calHeightCm < 0) Serial.print(F("null")); else Serial.print(calHeightCm, 1);
   Serial.println(F("}"));
 }
 
@@ -419,7 +562,8 @@ void sample() {
   lastS2 = lastS1; // mirror for compatibility; no second soil sensor is installed
   lastAir = readAirRaw();
   lastPlantDistanceCm = readDistanceCm(PIN_FRONT_TRIG, PIN_FRONT_ECHO);
-  lastHeightCm = scanPlantHeight();
+  lastHeightCm = (calState == CAL_IDLE || calState == CAL_SAVED || calState == CAL_CANCELLED)
+                   ? scanPlantHeight() : -1;
   if (lastHeightCm >= 0) requestBeeps(2); // two short beeps: moving sensor sees crop
   if (lastPlantDistanceCm > 0 && lastPlantDistanceCm < MIN_SAFE_CROP_DISTANCE_CM) requestBeeps(3); // three: crop too close
   int beforeSoil = (lastS1 + lastS2) / 2;
@@ -460,7 +604,9 @@ void readRemoteCommands() {
     if (c == '\n' || c == '\r') {
       line[length] = 0;
       if (!strncmp(line, "CFG ", 4)) applyRemoteConfig(line);
+      else if (!strncmp(line, "CAL ", 4)) handleCalibrationCommand(line);
       else if (!strcmp(line, "REFILL")) { tankMl = TANK_CAPACITY_ML; saveTank(); }
+      if (!strncmp(line, "CAL ", 4)) report();
       length = 0;
     } else if (length < sizeof(line) - 1) {
       line[length++] = c;
@@ -484,6 +630,7 @@ void setup() {
   pinMode(PIN_BUZZER, OUTPUT); noTone(PIN_BUZZER);
   dht.begin();
   loadSettings();
+  loadCalSlots();
   loadTank();
 }
 
