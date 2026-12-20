@@ -23,7 +23,7 @@ LM2596 OUT− -> shared common GND rail
 
 Do not use the four 1.2 V rechargeable cells with the LM2596 in this configuration; 4.8 V is too low for a stable 5 V output. Do not combine rechargeable and alkaline cells, and never recharge alkaline cells. A 9 V rectangular battery is not part of the final pump/servo power system.
 
-The shared 5 V rail feeds the Uno 5V pin, ESP8266 VIN/VU, relay VCC, DHT11, PIR, HC-SR04 modules, soil module, MQ-135, and servo/pump supply as long as the converter can handle their current peaks. Use a converter rated for at least 3 A, preferably 5 A. Put a 470–1000 µF electrolytic capacitor across 5 V and GND near the pump/servo wiring if available.
+The shared 5 V rail feeds the Uno 5V pin, ESP8266 VIN/VU, relay VCC, DHT11, HC-SR04 modules, soil module, MQ-135, and servo/pump supply as long as the converter can handle their current peaks. Use a converter rated for at least 3 A, preferably 5 A. Put a 470–1000 µF electrolytic capacitor across 5 V and GND near the pump/servo wiring if available.
 
 Every GND listed below must eventually connect to the same LM2596 OUT− rail.
 
@@ -34,13 +34,13 @@ Every GND listed below must eventually connect to the same LM2596 OUT− rail.
 | D0 / TX | 1 kΩ resistor, then ESP8266 RX | Uno JSON telemetry to ESP |
 | D1 / RX | ESP8266 TX | ESP commands to Uno |
 | D2 | DHT11 DATA | Temperature/humidity |
-| D3 | PIR OUT | Motion detection |
-| D4 | Moving HC-SR04 TRIG | Plant-height scan trigger |
-| D5 | Moving HC-SR04 ECHO | Plant-height scan echo |
-| D6 | Lower fixed HC-SR04 TRIG | Plant/soil reference trigger |
-| D7 | Lower fixed HC-SR04 ECHO | Plant/soil reference echo |
-| D8 | Relay IN | Automatic pump control |
-| D9 | SG90 yellow/orange signal | Moves the plant-height HC-SR04 |
+| D3 | Moving HC-SR04 TRIG | Plant-height scan trigger |
+| D4 | Moving HC-SR04 ECHO | Plant-height scan echo |
+| D5 | Lower fixed HC-SR04 TRIG | Plant/soil reference trigger |
+| D6 | Lower fixed HC-SR04 ECHO | Plant/soil reference echo |
+| D7 | Relay IN | Automatic pump control |
+| D8 | SG90 yellow/orange signal | Moves the plant-height HC-SR04 |
+| D9 | unused | — |
 | D10 | K1 button output | ON/OFF toggle |
 | D11 | K2 button output | BACK / DECREASE |
 | D12 | K3 button output | NEXT / INCREASE |
@@ -96,12 +96,12 @@ Moving sensor for plant height:
 ```text
 moving HC-SR04 VCC  -> 5 V
 moving HC-SR04 GND  -> common GND
-moving HC-SR04 TRIG -> Uno D4
-moving HC-SR04 ECHO -> Uno D5
+moving HC-SR04 TRIG -> Uno D3
+moving HC-SR04 ECHO -> Uno D4
 moving HC-SR04 mounted on SG90 horn
 SG90 brown/black -> common GND
 SG90 red -> 5 V motor rail
-SG90 yellow/orange -> Uno D9
+SG90 yellow/orange -> Uno D8
 ```
 
 Lower fixed sensor for plant/soil reference distance:
@@ -109,8 +109,8 @@ Lower fixed sensor for plant/soil reference distance:
 ```text
 lower HC-SR04 VCC  -> 5 V
 lower HC-SR04 GND  -> common GND
-lower HC-SR04 TRIG -> Uno D6
-lower HC-SR04 ECHO -> Uno D7
+lower HC-SR04 TRIG -> Uno D5
+lower HC-SR04 ECHO -> Uno D6
 ```
 
 There is no ultrasonic sensor on top. The moving sensor scans the plant top; the lower fixed sensor supplies the reference distance used for height calibration.
@@ -140,7 +140,7 @@ Relay control side:
 ```text
 relay VCC -> shared regulated 5 V
 relay GND -> common GND
-relay IN  -> Uno D8
+relay IN  -> Uno D7
 ```
 
 Relay contact/load side:
@@ -152,7 +152,7 @@ pump negative    -> common GND
 relay NC         -> leave unused
 ```
 
-The relay is the pump switch. The pump must never connect directly to Uno D8 or another GPIO. The pump runs automatically only when soil moisture is below the active threshold, the Uno is ON, the cooldown has elapsed, and the tank estimate is sufficient. The phone refill button only resets the tank estimate after a physical refill; it does not start the pump.
+The relay is the pump switch. The pump must never connect directly to Uno D7 or another GPIO. The pump runs automatically only when soil moisture is below the active threshold, the Uno is ON, the cooldown has elapsed, and the tank estimate is sufficient. The phone refill button only resets the tank estimate after a physical refill; it does not start the pump.
 
 ## 9. Uno-to-ESP8266 serial and level shifting
 

@@ -38,11 +38,11 @@ Use a 5 V converter/supply rated for at least 3 A; 5 A is preferable because a p
 | D0 | Hardware serial TX to ESP8266 RX through divider |
 | D1 | Hardware serial RX from ESP8266 TX |
 | D2 | DHT11 DATA |
-| D3 | PIR OUT |
-| D4/D5 | Moving plant-height HC-SR04 TRIG/ECHO |
-| D6/D7 | Lower fixed plant-distance HC-SR04 TRIG/ECHO |
-| D8 | Relay IN for pump |
-| D9 | SG90 yellow signal |
+| D3/D4 | Moving plant-height HC-SR04 TRIG/ECHO |
+| D5/D6 | Lower fixed plant-distance HC-SR04 TRIG/ECHO |
+| D7 | Relay IN for pump |
+| D8 | SG90 yellow signal |
+| D9 | Unused |
 | D10 | K1 ON/OFF toggle |
 | D11 | K2 BACK / DECREASE |
 | D12 | K3 NEXT / INCREASE |
@@ -71,10 +71,9 @@ Do not connect Uno TX directly to ESP8266 RX.
 
 ```text
 DHT11: VCC→5V, DATA→D2, GND→GND
-PIR:   VCC→5V, OUT→D3, GND→GND
 
-Moving HC-SR04 on SG90: TRIG→D4, ECHO→D5
-Lower fixed HC-SR04:      TRIG→D6, ECHO→D7
+Moving HC-SR04 on SG90: TRIG→D3, ECHO→D4
+Lower fixed HC-SR04:      TRIG→D5, ECHO→D6
 
 Single soil module: VCC→5V, GND→GND, A0→Uno A0, D0 unused
 MQ-135:             VCC→5V, GND→GND, A0→Uno A2, D0 unused
@@ -103,7 +102,7 @@ Relay control:
 ```text
 Relay VCC -> 5 V rail
 Relay GND -> common GND
-Relay IN  -> Uno D8
+Relay IN  -> Uno D7
 ```
 
 Pump switching:

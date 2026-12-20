@@ -21,13 +21,12 @@
 
 // ---------- Direct Uno pins ----------
 const uint8_t PIN_DHT        = 2;   // DHT11 DATA
-const uint8_t PIN_PIR        = 3;   // PIR OUT
-const uint8_t PIN_SCAN_TRIG  = 4;   // moving HC-SR04: plant height
-const uint8_t PIN_SCAN_ECHO  = 5;
-const uint8_t PIN_FRONT_TRIG = 6;   // fixed lower HC-SR04: plant/soil distance
-const uint8_t PIN_FRONT_ECHO = 7;
-const uint8_t PIN_PUMP       = 8;   // pump MOSFET/relay, HIGH = on
-const uint8_t PIN_SERVO      = 9;   // SG90 yellow signal
+const uint8_t PIN_SCAN_TRIG  = 3;   // moving HC-SR04: plant height
+const uint8_t PIN_SCAN_ECHO  = 4;
+const uint8_t PIN_FRONT_TRIG = 5;   // fixed lower HC-SR04: plant/soil distance
+const uint8_t PIN_FRONT_ECHO = 6;
+const uint8_t PIN_PUMP       = 7;   // pump MOSFET/relay, HIGH = on
+const uint8_t PIN_SERVO      = 8;   // SG90 yellow signal
 const uint8_t PIN_FINDER     = A4;  // single finder LED output
 const uint8_t PIN_K2         = 11;  // K2 back/decrease
 const uint8_t PIN_K3         = 12;  // K3 next/increase
@@ -128,8 +127,6 @@ unsigned long lastWaterMs = 0;
 unsigned long lastSensorMs = 0;
 unsigned long lastReportMs = 0;
 unsigned long lastFinderCycleMs = 0;
-unsigned long lastMotionMs = 0;
-unsigned long motionCount = 0;
 unsigned long buzzerNextMs = 0;
 uint8_t buzzerRemaining = 0;
 bool buzzerOn = false;
@@ -619,7 +616,6 @@ void setup() {
   pinMode(PIN_K3, INPUT_PULLUP);
   pinMode(PIN_K4, INPUT_PULLUP);
   pinMode(PIN_FINDER, OUTPUT);
-  pinMode(PIN_PIR, INPUT);
   pinMode(PIN_SCAN_TRIG, OUTPUT); pinMode(PIN_SCAN_ECHO, INPUT);
   pinMode(PIN_FRONT_TRIG, OUTPUT); pinMode(PIN_FRONT_ECHO, INPUT);
   pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW);
@@ -637,10 +633,6 @@ void loop() {
   finderTick();
   unsigned long now = millis();
 
-  if (poweredOn && digitalRead(PIN_PIR) == HIGH && now - lastMotionMs > 30000UL) {
-    motionCount++;
-    lastMotionMs = now;
-  }
   if (poweredOn && uiMode == UI_RUN && now - lastSensorMs >= SENSOR_INTERVAL_MS) {
     lastSensorMs = now;
     sample();
