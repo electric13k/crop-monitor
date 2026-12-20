@@ -15,9 +15,9 @@ The referenced [Smart Crop Monitoring System](https://github.com/Abhishek-A2077/
 - `docs/breadboard.html` — dedicated Tinkercad-style top-down breadboard layout.
 - `docs/wiring.md` — detailed text wiring reference.
 
-## Power: four 1.2 V rechargeable cells
+## Power: four 1.5 V alkaline AA cells
 
-Use two separate 2-cell holders wired in series. Your four 1.2 V, 2450 mAh rechargeable cells provide about 4.8 V nominal, not 6 V. Their capacity remains approximately 2450 mAh in series; it does not become 9800 mAh. Nominal stored energy is about 11.8 Wh before converter and load losses.
+Use two separate 2-cell holders wired in series with four matching 1.5 V alkaline AA cells. This provides approximately 6 V nominal, enough for the LM2596 to regulate a stable 5.0 V output. Do not mix alkaline and rechargeable cells.
 
 ```text
 Holder 1 − -> LM2596 IN−
@@ -27,7 +27,7 @@ LM2596 OUT+  -> shared regulated 5 V rail
 LM2596 OUT−  -> shared GND rail
 ```
 
-Four 1.2 V cells cannot produce a stable 5 V through the LM2596 because the LM2596 only steps voltage down. Use five cells in series and adjust the LM2596 to 5.0 V, or replace it with a 5 V boost converter rated for the pump and servo startup current. A 9 V rectangular battery can temporarily power the electronics through the LM2596, but it is a poor pump/servo supply and must not be connected in parallel with the four-cell pack.
+Adjust the LM2596 with a multimeter to exactly 5.0 V before connecting electronics. Four 1.2 V rechargeable cells are not a substitute here because 4.8 V is too low for a stable LM2596 5 V output. Never recharge alkaline cells or connect the 9 V battery in parallel with the AA pack.
 
 Use a 5 V converter/supply rated for at least 3 A; 5 A is preferable because a pump and SG90 servo have startup surges. Add 470–1000 µF across the 5 V/GND rails near the motor wiring. The relay switches the pump; it does not regulate voltage.
 

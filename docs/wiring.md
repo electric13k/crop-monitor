@@ -4,7 +4,7 @@ This is the authoritative text wiring reference. The exact overview is at [`wiri
 
 ## 1. Power system
 
-Use your two separate 2-cell holders in series. Because your cells are 1.2 V rechargeable cells, the four-cell pack is about 4.8 V nominal, not 6 V.
+Use your two separate 2-cell holders in series with four matching 1.5 V alkaline AA cells. The pack is approximately 6 V nominal, which gives the LM2596 enough headroom to regulate a 5 V rail.
 
 ```text
 Holder 1 black/− -> battery-pack − -> LM2596 IN−
@@ -21,15 +21,7 @@ LM2596 OUT+ -> shared regulated 5 V rail
 LM2596 OUT− -> shared common GND rail
 ```
 
-**Important:** four 1.2 V cells are too low for this LM2596-to-5 V arrangement. An LM2596 is a step-down converter; it cannot boost 4.8 V to a stable 5.0 V. Do not connect this four-cell pack to the 5 V rail and assume it is regulated.
-
-For the complete system, use one of these options:
-
-1. **Recommended:** use five 1.2 V cells in series, giving about 6.0 V nominal, then adjust the LM2596 OUT to exactly 5.0 V. This requires a fifth cell/holder arrangement.
-2. Use a **5 V boost converter** rated for the pump and servo current instead of the LM2596. The boost converter must be rated for the motor startup current.
-3. For a temporary electronics-only test, a 9 V rectangular battery can feed the LM2596, but it is a poor source for the pump and servo and should not be treated as the final power system.
-
-Do not combine the 9 V battery and the four-cell pack in parallel. Series wiring increases voltage, not capacity; four 2450 mAh cells remain approximately 2450 mAh in series. Their nominal stored energy is about 11.8 Wh before converter and load losses.
+Do not use the four 1.2 V rechargeable cells with the LM2596 in this configuration; 4.8 V is too low for a stable 5 V output. Do not combine rechargeable and alkaline cells, and never recharge alkaline cells. A 9 V rectangular battery is not part of the final pump/servo power system.
 
 The shared 5 V rail feeds the Uno 5V pin, ESP8266 VIN/VU, relay VCC, DHT11, PIR, HC-SR04 modules, soil module, MQ-135, and servo/pump supply as long as the converter can handle their current peaks. Use a converter rated for at least 3 A, preferably 5 A. Put a 470–1000 µF electrolytic capacitor across 5 V and GND near the pump/servo wiring if available.
 
