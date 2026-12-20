@@ -15,7 +15,7 @@
 <main>
 <h1>Crop Monitor — Tinkercad-style breadboard wiring</h1>
 <p class="intro">This is a Tinkercad-inspired physical breadboard layout for the Arduino Uno + NodeMCU ESP8266 build. It is a wiring reference, not an electrical simulator. Orange is the regulated 5 V rail, grey is common ground, blue is signal, purple is serial, and red is the relay-switched pump load.</p>
-<div class="toolbar"><button id="zoomIn">Zoom +</button><button id="zoomOut">Zoom −</button><button id="reset">Reset view</button><span class="chip"><b>Power first:</b> adjust LM2596 OUT to exactly 5.0 V</span></div>
+<div class="toolbar"><button id="zoomIn">Zoom +</button><button id="zoomOut">Zoom −</button><button id="reset">Reset view</button><span class="chip"><b>Power first:</b> four 1.2 V cells are not enough for LM2596 → 5 V</span></div>
 <div class="frame" id="viewport">
 <svg id="diagram" class="board" viewBox="0 0 1500 1010" role="img" aria-label="Top-down Tinkercad-style crop monitor breadboard wiring diagram">
 <defs>
@@ -28,7 +28,7 @@
 <!-- background and title -->
 <rect width="1500" height="1010" rx="20" fill="#0c1417"/>
 <text x="36" y="42" class="title">TOP-DOWN BREADBOARD VIEW</text>
-<text x="36" y="66" class="tiny">The two 2-cell holders are off-board. Their series output goes to LM2596 IN; only LM2596 OUT+ and OUT− enter the breadboard.</text>
+<text x="36" y="66" class="tiny">The two 2-cell holders are off-board. With 1.2 V rechargeable cells they provide only 4.8 V nominal, so the LM2596 cannot make a stable 5 V from them. Use five cells with the LM2596, or a suitably rated 5 V boost converter.</text>
 <!-- power entry -->
 <g aria-label="LM2596 power entry"><rect x="36" y="92" width="260" height="108" rx="12" class="part module"/><text x="56" y="122" class="title">LM2596 output</text><text x="56" y="150" class="txt">OUT+ = adjusted 5.0 V</text><text x="56" y="174" class="txt">OUT− = common GND</text></g>
 <!-- rails -->
@@ -70,7 +70,7 @@
 <div class="legend"><span class="chip"><b style="color:var(--orange)">Orange</b> = regulated +5 V</span><span class="chip"><b style="color:var(--gray)">Dashed grey</b> = common GND</span><span class="chip"><b style="color:var(--blue)">Blue</b> = signal</span><span class="chip"><b style="color:var(--purple)">Purple</b> = serial/logic</span><span class="chip"><b style="color:var(--red)">Red</b> = pump load</span></div>
 <div class="cols"><section class="card"><h2>Important rail detail</h2><code>LM2596 OUT+ → breadboard red rail → Uno 5V and ESP VIN/VU
 LM2596 OUT− → breadboard blue/black rail → every GND
-If your breadboard rails are split, add jumpers across the breaks.</code></section><section class="card"><h2>Do not do this</h2><code>Do not put the 6 V battery pack directly on the breadboard.
+If your breadboard rails are split, add jumpers across the breaks.</code></section><section class="card"><h2>Do not do this</h2><code>Do not put the 4.8 V four-cell pack directly on the 5 V rail. Use five cells + LM2596 or a 5 V boost converter.
 Do not put 5 V into ESP8266 3V3.
 Do not power the pump from Uno D8.
 Use relay COM + NO; leave NC disconnected.</code></section></div>
