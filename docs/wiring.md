@@ -29,7 +29,7 @@ For the complete system, use one of these options:
 2. Use a **5 V boost converter** rated for the pump and servo current instead of the LM2596. The boost converter must be rated for the motor startup current.
 3. For a temporary electronics-only test, a 9 V rectangular battery can feed the LM2596, but it is a poor source for the pump and servo and should not be treated as the final power system.
 
-Do not combine the 9 V battery and the four-cell pack in parallel. Series wiring increases voltage, not capacity; four 700 mAh cells remain approximately 700 mAh in series.
+Do not combine the 9 V battery and the four-cell pack in parallel. Series wiring increases voltage, not capacity; four 2450 mAh cells remain approximately 2450 mAh in series. Their nominal stored energy is about 11.8 Wh before converter and load losses.
 
 The shared 5 V rail feeds the Uno 5V pin, ESP8266 VIN/VU, relay VCC, DHT11, PIR, HC-SR04 modules, soil module, MQ-135, and servo/pump supply as long as the converter can handle their current peaks. Use a converter rated for at least 3 A, preferably 5 A. Put a 470–1000 µF electrolytic capacitor across 5 V and GND near the pump/servo wiring if available.
 

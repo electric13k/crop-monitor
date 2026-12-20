@@ -17,7 +17,7 @@ The referenced [Smart Crop Monitoring System](https://github.com/Abhishek-A2077/
 
 ## Power: four 1.2 V rechargeable cells
 
-Use two separate 2-cell holders wired in series. Your four 1.2 V rechargeable cells provide about 4.8 V nominal, not 6 V. Their capacity remains approximately 700 mAh in series; it does not become 2800 mAh.
+Use two separate 2-cell holders wired in series. Your four 1.2 V, 2450 mAh rechargeable cells provide about 4.8 V nominal, not 6 V. Their capacity remains approximately 2450 mAh in series; it does not become 9800 mAh. Nominal stored energy is about 11.8 Wh before converter and load losses.
 
 ```text
 Holder 1 − -> LM2596 IN−
