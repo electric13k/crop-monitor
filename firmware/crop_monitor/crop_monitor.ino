@@ -25,7 +25,7 @@ const uint8_t PIN_SCAN_TRIG  = 3;   // moving HC-SR04: plant height
 const uint8_t PIN_SCAN_ECHO  = 4;
 const uint8_t PIN_FRONT_TRIG = 5;   // fixed lower HC-SR04: plant/soil distance
 const uint8_t PIN_FRONT_ECHO = 6;
-const uint8_t PIN_PUMP       = 7;   // pump MOSFET/relay, HIGH = on
+const uint8_t PIN_PUMP       = 7;   // legacy pump pin; reserved and intentionally unused
 const uint8_t PIN_SERVO      = 8;   // SG90 yellow signal
 const uint8_t PIN_FINDER     = A4;  // single finder LED output
 const uint8_t PIN_K2         = 11;  // K2 back/decrease
@@ -41,12 +41,9 @@ const bool FINDER_ENABLED = true;
 // ---------- Build calibration ----------
 const int SOIL_RAW_DRY = 800;
 const int SOIL_RAW_WET = 350;
-const float PUMP_ML_PER_SEC = 25.0;
-const float TANK_CAPACITY_ML = 650.0;
-const float SHOT_ML = 150.0;
+const uint8_t WATER_REMINDER_HYSTERESIS_PCT = 3; // clear only after soil recovers above threshold
 const float SCAN_MAX_CM = 150.0;
 const float MIN_SAFE_CROP_DISTANCE_CM = 10.0;
-const unsigned long WATER_COOLDOWN_MS = 20UL * 60UL * 1000UL;
 const unsigned long SENSOR_INTERVAL_MS = 2000UL;
 const unsigned long REPORT_INTERVAL_MS = 10000UL;
 const unsigned long BUTTON_INTERVAL_MS = 30UL;
@@ -106,13 +103,11 @@ struct CalSlot {
 };
 CalSlot calSlots[CAL_SLOTS];
 const int CAL_BASE = sizeof(Settings);
-const int TANK_ADDR = CAL_BASE + sizeof(calSlots);
 
 // ---------- Runtime ----------
 Servo scanServo;
 DHT dht(PIN_DHT, DHT11);
 bool poweredOn = false;
-float tankMl = TANK_CAPACITY_ML;
 float lastHeightCm = -1;
 float lastPlantDistanceCm = -1;
 float lastT = NAN;
@@ -121,9 +116,7 @@ int lastS1 = 0;
 int lastS2 = 0;
 int lastAir = 0;
 uint8_t lastAlerts = 0;
-bool refillSuspected = false;
-bool everWatered = false;
-unsigned long lastWaterMs = 0;
+bool waterReminder = false;
 unsigned long lastSensorMs = 0;
 unsigned long lastReportMs = 0;
 unsigned long lastFinderCycleMs = 0;
@@ -191,18 +184,6 @@ void saveCalSlots() { EEPROM.put(CAL_BASE, calSlots); }
 
 void saveSettings() {
   EEPROM.put(0, settings);
-}
-
-void loadTank() {
-  uint16_t stored;
-  EEPROM.get(TANK_ADDR, stored);
-  if (stored > TANK_CAPACITY_ML) stored = TANK_CAPACITY_ML;
-  tankMl = stored;
-}
-
-void saveTank() {
-  uint16_t stored = (uint16_t)constrain((int)tankMl, 0, (int)TANK_CAPACITY_ML);
-  EEPROM.put(TANK_ADDR, stored);
 }
 
 // ---------- Sensors ----------
@@ -295,25 +276,6 @@ float activeTempMax();
 float activeHumMin();
 float activeHumMax();
 
-void runPump(unsigned long ms) {
-  digitalWrite(PIN_PUMP, HIGH);
-  delay(ms);
-  digitalWrite(PIN_PUMP, LOW);
-}
-
-void waterOnce() {
-  if (!poweredOn || tankMl < SHOT_ML) return;
-  runPump((unsigned long)(SHOT_ML / PUMP_ML_PER_SEC * 1000.0));
-  tankMl -= SHOT_ML;
-  saveTank();
-  lastWaterMs = millis();
-  everWatered = true;
-}
-
-bool waterFailed(int beforeSoil, int afterSoil) {
-  return beforeSoil < activeSoilMin() && afterSoil < beforeSoil + 3;
-}
-
 float activeSoilMin() { return settings.crop == 0 ? settings.customSoilMin : CROPS[settings.crop].soilMin; }
 float activeTempMin() { return settings.crop == 0 ? settings.customTempMin : CROPS[settings.crop].tempMin; }
 float activeTempMax() { return settings.crop == 0 ? settings.customTempMax : CROPS[settings.crop].tempMax; }
@@ -322,15 +284,11 @@ float activeHumMax() { return settings.crop == 0 ? settings.customHumMax : CROPS
 
 uint8_t alertMask() {
   uint8_t a = 0;
-  int soilAvg = lastS1; // one installed soil sensor; A1 is the buzzer output
   if (!isnan(lastT) && (lastT < activeTempMin() || lastT > activeTempMax())) a |= 1;
   if (!isnan(lastH) && (lastH < activeHumMin() || lastH > activeHumMax())) a |= 2;
   if (lastAir > 400) a |= 4;
-  if (soilAvg < activeSoilMin() && tankMl < SHOT_ML) a |= 8;
+  if (waterReminder) a |= 8; // soil moisture is below the selected crop threshold
   if (lastPlantDistanceCm > 0 && lastPlantDistanceCm < MIN_SAFE_CROP_DISTANCE_CM) a |= 16;
-  // No second soil probe is installed, so the probe-mismatch alert is disabled.
-  if (tankMl < SHOT_ML) a |= 32;
-  if (refillSuspected) a |= 64;
   if (lastPlantDistanceCm < 0) a |= 128;
   return a;
 }
@@ -471,7 +429,6 @@ void handleButtons() {
       uiMode = UI_RUN;
     } else {
       uiMode = UI_OFF;
-      digitalWrite(PIN_PUMP, LOW);
       digitalWrite(PIN_FINDER, LOW);
     }
   }
@@ -531,7 +488,8 @@ void report() {
   Serial.print(F(",\"air\":")); Serial.print(lastAir);
   Serial.print(F(",\"plantHeight\":")); if (lastHeightCm < 0) Serial.print(F("null")); else Serial.print(lastHeightCm, 1);
   Serial.print(F(",\"plantDistance\":")); if (lastPlantDistanceCm < 0) Serial.print(F("null")); else Serial.print(lastPlantDistanceCm, 1);
-  Serial.print(F(",\"tank\":")); Serial.print(tankMl, 0);
+  Serial.print(F(",\"waterReminder\":")); Serial.print(waterReminder ? 1 : 0);
+  Serial.print(F(",\"waterThreshold\":")); Serial.print(activeSoilMin(), 0);
   Serial.print(F(",\"alerts\":")); Serial.print(lastAlerts);
   Serial.print(F(",\"ui\":\"")); Serial.print(uiModeName()); Serial.print(F("\""));
   Serial.print(F(",\"editValue\":"));
@@ -560,15 +518,13 @@ void sample() {
                    ? scanPlantHeight() : -1;
   if (lastHeightCm >= 0) requestBeeps(2); // two short beeps: moving sensor sees crop
   if (lastPlantDistanceCm > 0 && lastPlantDistanceCm < MIN_SAFE_CROP_DISTANCE_CM) requestBeeps(3); // three: crop too close
-  int beforeSoil = (lastS1 + lastS2) / 2;
-
-  if (poweredOn && uiMode == UI_RUN && beforeSoil < activeSoilMin() && tankMl >= SHOT_ML &&
-      (!everWatered || millis() - lastWaterMs >= WATER_COOLDOWN_MS)) {
-    waterOnce();
-    delay(1500);
-    int afterSoil = readSoilPct(PIN_SOIL1);
-    refillSuspected = waterFailed(beforeSoil, afterSoil);
+  bool reminderWasActive = waterReminder;
+  if (lastS1 < activeSoilMin()) {
+    waterReminder = true;
+  } else if (lastS1 >= activeSoilMin() + WATER_REMINDER_HYSTERESIS_PCT) {
+    waterReminder = false;
   }
+  if (!reminderWasActive && waterReminder) requestBeeps(4);
   lastAlerts = alertMask();
 }
 
@@ -599,7 +555,6 @@ void readRemoteCommands() {
       line[length] = 0;
       if (!strncmp(line, "CFG ", 4)) applyRemoteConfig(line);
       else if (!strncmp(line, "CAL ", 4)) handleCalibrationCommand(line);
-      else if (!strcmp(line, "REFILL")) { tankMl = TANK_CAPACITY_ML; saveTank(); }
       if (!strncmp(line, "CAL ", 4)) report();
       length = 0;
     } else if (length < sizeof(line) - 1) {
@@ -618,12 +573,10 @@ void setup() {
   pinMode(PIN_FINDER, OUTPUT);
   pinMode(PIN_SCAN_TRIG, OUTPUT); pinMode(PIN_SCAN_ECHO, INPUT);
   pinMode(PIN_FRONT_TRIG, OUTPUT); pinMode(PIN_FRONT_ECHO, INPUT);
-  pinMode(PIN_PUMP, OUTPUT); digitalWrite(PIN_PUMP, LOW);
   pinMode(PIN_BUZZER, OUTPUT); noTone(PIN_BUZZER);
   dht.begin();
   loadSettings();
   loadCalSlots();
-  loadTank();
 }
 
 void loop() {
