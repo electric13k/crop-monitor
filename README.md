@@ -1,12 +1,12 @@
 # Crop Monitor — hybrid Arduino Uno + ESP8266
 
-This build uses the Arduino Uno for real-time sensors, calibration, automatic watering, and relay safety. A NodeMCU ESP8266 provides Wi-Fi, the phone dashboard, and the HW-069/TM1637 4-digit display. Cloudflare Pages hosts the dashboard and API.
+This build uses the Arduino Uno for real-time sensors, calibration, and soil-moisture watering reminders. Automatic pump operation has been removed; D7 remains reserved and pin assignments are unchanged. A NodeMCU ESP8266 provides Wi-Fi, the phone dashboard, and the HW-069/TM1637 4-digit display. Cloudflare Pages hosts the dashboard and API.
 
 The referenced [Smart Crop Monitoring System](https://github.com/Abhishek-A2077/Smart-Crop-Monitoring-System) was used as a dashboard/MQTT data-model reference. Its Python script simulates sensors; it is not the device firmware. Do not reuse its exposed MQTT token.
 
 ## Files
 
-- `firmware/crop_monitor/crop_monitor.ino` — Uno sensors, buttons, servo, relay pump, EEPROM, and JSON serial output.
+- `firmware/crop_monitor/crop_monitor.ino` — Uno sensors, buttons, servo, EEPROM, soil-threshold reminder, and JSON serial output.
 - `firmware/esp8266_crop_monitor/esp8266_crop_monitor.ino` — ESP8266 Wi-Fi upload and TM1637 display.
 - `site/` — Cloudflare Pages mobile dashboard.
 - `web/` — HeroUI v3 React dashboard source.
@@ -139,7 +139,7 @@ The ESP8266 firmware displays rotating values and flashing error numbers. It rea
 7. Deploy.
 8. In `firmware/esp8266_crop_monitor/esp8266_crop_monitor.ino`, set `WIFI_SSID`, `WIFI_PASSWORD`, `CLOUDFLARE_INGEST_URL`, and `INGEST_TOKEN`.
 
-The dashboard is opened from the Cloudflare Pages URL. It shows temperature, humidity, soil, plant height, distance, tank estimate, alerts, crop presets, and a custom crop form. The refill button only acknowledges that the physical tank was refilled; it does not manually run the pump.
+The dashboard is opened from the Cloudflare Pages URL. It shows temperature, humidity, soil, plant height, distance, alerts, crop presets, a custom crop form, and a soil-moisture watering reminder. The reminder is based on the selected crop's soil threshold; it does not activate a pump.
 
 ### Data flow and live updates
 
@@ -156,7 +156,7 @@ The ESP8266 sends up to five queued readings per batch whenever Wi-Fi is availab
 
 The Cloudflare API includes expanded presets: tomato, pepper, cucumber, lettuce, spinach, basil, mint, strawberry, bean, radish, marigold, potato, carrot, onion, garlic, corn, pea, okra, eggplant, rose, sunflower, and CUSTOM.
 
-The custom profile accepts a name, soil threshold, temperature range, humidity range, and target height. The Uno remains the safety controller and continues automatic watering using the last stored settings if Wi-Fi disappears.
+The custom profile accepts a name, soil threshold, temperature range, humidity range, and target height. The Uno remains the local controller and continues evaluating the selected crop's soil-moisture threshold if Wi-Fi disappears; the watering reminder is generated locally.
 
 ## Upload order
 
