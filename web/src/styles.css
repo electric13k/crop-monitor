@@ -27,3 +27,16 @@ h1, h2, p { margin-top: 0; } h1 { margin-bottom: 8px; font-size: clamp(2rem, 5vw
 .measurement span { color: #9cad9e; font-size: .78rem; }
 .measurement strong { color: #dfffbd; font-size: 1.25rem; }
 @media (max-width: 700px) { .cal-readings { grid-template-columns: 1fr 1fr; } .wizard-actions { align-items: stretch; flex-direction: column; } .wizard-actions button { width: 100%; } }
+
+/* Soil-based watering reminder */
+.watering-card { display:flex; align-items:center; gap:16px; margin:16px 0; padding:20px 22px; border:1px solid #456b4b; border-radius:20px; background:linear-gradient(120deg,rgba(185,239,103,.12),rgba(20,37,27,.9)); }
+.watering-card.watering-needed { border-color:#d28b45; background:linear-gradient(120deg,rgba(210,139,69,.17),rgba(35,29,20,.92)); }
+.watering-icon { display:grid; place-items:center; flex:0 0 44px; width:44px; height:44px; border-radius:50%; background:#b9ef67; color:#102318; font-size:1.5rem; font-weight:900; }
+.watering-needed .watering-icon { background:#e7a354; }
+.watering-copy { flex:1; min-width:0; }
+.watering-copy .kicker { margin-bottom:5px; }
+.watering-copy h2 { margin:0 0 5px; font-size:1.2rem; }
+.watering-copy p:last-child { margin:0; color:#b8cbbb; font-size:.86rem; }
+.watering-status { flex:0 0 auto; padding:7px 10px; border-radius:999px; background:rgba(185,239,103,.14); color:#dfffbd; font-size:.68rem; font-weight:900; letter-spacing:.08em; }
+.watering-status.status-needed { background:rgba(210,139,69,.18); color:#ffd09a; }
+@media(max-width:700px) { .watering-card { align-items:flex-start; flex-wrap:wrap; padding:16px; } .watering-status { margin-left:60px; } }
