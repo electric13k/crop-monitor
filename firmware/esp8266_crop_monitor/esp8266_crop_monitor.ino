@@ -23,7 +23,6 @@ String serialLine;
 String lastJson = "{}";
 unsigned long lastSync = 0;
 unsigned long lastConfigPoll = 0;
-long lastRefillSeq = 0;
 long lastCalibrationSeq = 0;
 unsigned long lastDisplay = 0;
 unsigned long lastWifiAttempt = 0;
@@ -65,7 +64,7 @@ uint8_t segmentFor(char c) {
   switch (c) {
     case 'C': return 0x39; case 'E': return 0x79; case 'H': return 0x76;
     case 'S': return 0x6D; case 'd': return 0x5E; case 'h': return 0x74;
-    case 't': return 0x78; default: return 0;
+    case 't': return 0x78; case 'r': return 0x50; default: return 0;
   }
 }
 
@@ -92,7 +91,7 @@ void renderPage() {
   else if (displayPage == 2) showLabeledValue('S', (int)numberFromJson(lastJson, "s1"), ' ');
   else if (displayPage == 3) showLabeledValue('h', (int)numberFromJson(lastJson, "plantHeight"), 'C');
   else if (displayPage == 4) showLabeledValue('d', (int)numberFromJson(lastJson, "plantDistance"), 'C');
-  else if (displayPage == 5) showLabeledValue('t', (int)numberFromJson(lastJson, "tank"), ' ');
+  else if (displayPage == 5) showLabeledValue('r', (int)numberFromJson(lastJson, "waterReminder"), ' ');
   else showLabeledValue('E', (int)numberFromJson(lastJson, "alerts"), ' ');
 }
 
@@ -250,11 +249,6 @@ void pollConfig() {
       else calCommand += calibrationAction;
       Serial.println(calCommand);
       lastCalibrationSeq = calibrationSeq;
-    }
-    long refillSeq = (long)numberFromJson(config, "refillSeq", 0);
-    if (refillSeq > lastRefillSeq) {
-      Serial.println("REFILL");
-      lastRefillSeq = refillSeq;
     }
   }
   http.end();
