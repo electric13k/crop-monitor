@@ -21,7 +21,7 @@ LM2596 OUT+ -> shared regulated 5 V rail
 LM2596 OUT− -> shared common GND rail
 ```
 
-Do not use the four 1.2 V rechargeable cells with the LM2596 in this configuration; 4.8 V is too low for a stable 5 V output. Do not combine rechargeable and alkaline cells, and never recharge alkaline cells. A 9 V rectangular battery is not part of the final pump/servo power system.
+Do not use the four 1.2 V rechargeable cells with the LM2596 in this configuration; 4.8 V is too low for a stable 5 V output. Do not combine rechargeable and alkaline cells, and never recharge alkaline cells. A 9 V rectangular battery is not part of the final servo power system.
 
 The shared 5 V rail feeds the Uno 5V pin, ESP8266 VIN/VU, DHT11, HC-SR04 modules, soil module, MQ-135, and servo supply. Use a converter rated for the combined load; allow for servo current peaks. A 470–1000 µF electrolytic capacitor across 5 V and GND near the servo wiring can help stabilize the rail.
 
