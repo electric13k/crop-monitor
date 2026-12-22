@@ -40,3 +40,16 @@ h1, h2, p { margin-top: 0; } h1 { margin-bottom: 8px; font-size: clamp(2rem, 5vw
 .watering-status { flex:0 0 auto; padding:7px 10px; border-radius:999px; background:rgba(185,239,103,.14); color:#dfffbd; font-size:.68rem; font-weight:900; letter-spacing:.08em; }
 .watering-status.status-needed { background:rgba(210,139,69,.18); color:#ffd09a; }
 @media(max-width:700px) { .watering-card { align-items:flex-start; flex-wrap:wrap; padding:16px; } .watering-status { margin-left:60px; } }
+
+
+/* Collapsible hardware guide and manual */
+.topbar-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.manual-card { border-color:#597d4b; }
+.manual-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.manual-step { display:grid; gap:5px; padding:13px 15px; border:1px solid #365541; border-radius:12px; background:rgba(7,17,13,.55); }
+.manual-step strong { color:#dfffbd; }
+.manual-step span,.manual-note { color:#b8cbbb; font-size:.86rem; line-height:1.55; }
+.manual-note { margin:15px 0; }
+.manual-links { display:flex; flex-wrap:wrap; gap:12px 20px; }
+.manual-links a { color:#c8ff70; font-weight:800; text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:700px) { .topbar-actions { width:100%; } .manual-grid { grid-template-columns:1fr; } .manual-links { flex-direction:column; } }
