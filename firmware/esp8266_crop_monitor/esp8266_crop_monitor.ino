@@ -237,15 +237,21 @@ void pollConfig() {
       " hMax=" + String(numberFromJson(config, "humMax", 85), 1) +
       " height=" + String(numberFromJson(config, "targetHeightCm", 30), 0);
     Serial.println(command);
-    long calibrationSeq = (long)numberFromJson(config, "seq", 0);
-    String calibrationAction = stringFromJson(config, "action", "");
+    // Calibration commands are nested under the "calibration" object in /api/config.
+    int calibrationStart = config.indexOf("\"calibration\":");
+    int calibrationOpen = calibrationStart >= 0 ? config.indexOf('{', calibrationStart) : -1;
+    int calibrationClose = calibrationOpen >= 0 ? config.indexOf('}', calibrationOpen) : -1;
+    String calibration = calibrationClose >= calibrationOpen && calibrationOpen >= 0
+      ? config.substring(calibrationOpen, calibrationClose + 1) : "{}";
+    long calibrationSeq = (long)numberFromJson(calibration, "seq", 0);
+    String calibrationAction = stringFromJson(calibration, "action", "");
     if (calibrationSeq > lastCalibrationSeq && calibrationAction.length()) {
-      int count = constrain((int)numberFromJson(config, "cropCount", 1), 1, 8);
-      int index = constrain((int)numberFromJson(config, "cropIndex", 0), 0, 7);
-      String crop = stringFromJson(config, "crop", "CUSTOM");
+      int count = constrain((int)numberFromJson(calibration, "cropCount", 1), 1, 8);
+      int index = constrain((int)numberFromJson(calibration, "cropIndex", 0), 0, 7);
+      String crop = stringFromJson(calibration, "crop", "CUSTOM");
       String calCommand = "CAL ";
       if (calibrationAction == "START") calCommand += "START " + String(count) + " " + String(index) + " " + crop;
-      else if (calibrationAction == "MOVE") calCommand += "MOVE " + String((int)numberFromJson(config, "delta", 0));
+      else if (calibrationAction == "MOVE") calCommand += "MOVE " + String((int)numberFromJson(calibration, "delta", 0));
       else calCommand += calibrationAction;
       Serial.println(calCommand);
       lastCalibrationSeq = calibrationSeq;
